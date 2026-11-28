@@ -2,6 +2,13 @@
  * @file from_tar.cpp
  * @brief Implementacja funkcji budujących, wczytujących, prezentujących i wykorzystujących indeks TAR.
  * Created by borkowsk on 28.11.26.
+ * @details
+ * Zaktualizowana implementacja:
+ * Wersja obsługująca różne warianty kodowania nagłówków w plikach tar:
+ * - puste/zerowe/spacyjne pola ósemkowe (mtime = 0, gdy brak daty),
+ * - kodowanie binarne GNU base-256 (0x80 dla dodatnich/zerowych oraz 0xFF dla ujemnych wartości mtime i size),
+ * - nadpisanie nazwy z rekordu GNU 'L' (././@LongLink) oraz podstawowych atrybutów PAX 'x' (path, size, mtime),
+ *   nadal "bajt w bajt", bez przekodowywania znaków.
  */
 
 #include "from_tar.hpp"
@@ -30,9 +37,21 @@ namespace archivetools {
         constexpr char kIndexMagic[8] = {'F', 'T', 'I', 'D', 'X', '0', '2', '\0'};
 
 /**
+ * @brief Nadpisania metadanych pochodzące z nagłówka PAX ('x') dla kolejnego wpisu.
+ */
+        struct PaxOverrides {
+            bool has_path = false;
+            std::string path;
+            bool has_size = false;
+            uint64_t size = 0;
+            bool has_mtime = false;
+            int64_t mtime = 0;
+        };
+
+/**
  * @brief Sprawdza, czy blok 512 bajtów składa się wyłącznie z zer.
  * @param block Wskaźnik do bufora 512-bajtowego.
- * @return @c true, jeśli wszystkie bajty równe są @c '\0'.
+ * @return "@c" `true`, jeśli wszystkie bajty równe są "@c" '\0'.
  */
         bool is_zero_block(const char* block) {
             for (std::size_t i = 0; i < kBlockSize; ++i) {
@@ -54,16 +73,50 @@ namespace archivetools {
             while (len < max_len && buf[len] != '\0') {
                 ++len;
             }
-            return std::string(buf, len);
+            return {buf, len};
         }
 
 /**
- * @brief Parsuje liczbę zapisaną ósemkowo w nagłówku TAR.
+ * @brief Parsuje pole liczbowe TAR (ósemkowe lub binarne GNU base-256) jako wartość ze znakiem.
  * @param buf Bufor pola liczbowego nagłówka TAR.
  * @param len Długość pola w bajtach.
- * @return Odczytana wartość całkowita bez znaku lub @c 0 przy braku cyfr.
+ * @return Odczytana wartość całkowita ze znakiem lub @c 0 przy pustym/nieustawionym polu.
  */
-        uint64_t parse_octal_u64(const char* buf, std::size_t len) {
+        int64_t parse_tar_signed_i64(const char* buf, std::size_t len) {
+            if (len == 0) {
+                return 0;
+            }
+
+            const unsigned char first = static_cast<unsigned char>(buf[0]);
+
+            // Format binarny GNU base-256: bit 0x80 w pierwszym bajcie
+            if ((first & 0x80U) != 0U) {
+                if (first == 0xFFU) {
+                    // Liczba ujemna w kodzie uzupełnień do dwóch (big-endian)
+                    uint64_t mag = 0;
+                    for (std::size_t i = 0; i < len; ++i) {
+                        unsigned char inv = static_cast<unsigned char>(~static_cast<unsigned char>(buf[i]));
+                        mag = (mag << 8) | static_cast<uint64_t>(inv);
+                    }
+                    mag += 1ULL;
+                    if (mag >= static_cast<uint64_t>(INT64_MAX)) {
+                        return INT64_MIN;
+                    }
+                    return -static_cast<int64_t>(mag);
+                }
+
+                // Liczba nieujemna (typowo first == 0x80), big-endian
+                uint64_t val = static_cast<uint64_t>(first & 0x7FU);
+                for (std::size_t i = 1; i < len; ++i) {
+                    val = (val << 8) | static_cast<uint64_t>(static_cast<unsigned char>(buf[i]));
+                }
+                if (val > static_cast<uint64_t>(INT64_MAX)) {
+                    return INT64_MAX;
+                }
+                return static_cast<int64_t>(val);
+            }
+
+            // Standardowy zapis ósemkowy (z tolerancją spacji i zer wiodących/końcowych)
             std::string s;
             s.reserve(len);
             for (std::size_t i = 0; i < len; ++i) {
@@ -79,12 +132,27 @@ namespace archivetools {
             if (s.empty()) {
                 return 0;
             }
+
             char* end_ptr = nullptr;
             unsigned long long val = std::strtoull(s.c_str(), &end_ptr, 8);
             if (end_ptr == s.c_str()) {
                 return 0;
             }
-            return static_cast<uint64_t>(val);
+            if (val > static_cast<uint64_t>(INT64_MAX)) {
+                return INT64_MAX;
+            }
+            return static_cast<int64_t>(val);
+        }
+
+/**
+ * @brief Parsuje pole liczbowe TAR (ósemkowe lub binarne GNU base-256) jako wartość bez znaku.
+ * @param buf Bufor pola liczbowego nagłówka TAR.
+ * @param len Długość pola w bajtach.
+ * @return Odczytana wartość całkowita bez znaku lub @c 0 przy pustym polu.
+ */
+        uint64_t parse_tar_u64(const char* buf, std::size_t len) {
+            int64_t v = parse_tar_signed_i64(buf, len);
+            return (v > 0) ? static_cast<uint64_t>(v) : 0ULL;
         }
 
 /**
@@ -113,11 +181,84 @@ namespace archivetools {
         }
 
 /**
+ * @brief Odczytuje surowe bajty danych wpisu o zadanym rozmiarze z bieżącej pozycji strumienia.
+ * @param in Strumień wejściowy archiwum TAR.
+ * @param size Liczba bajtów danych do odczytania.
+ * @return Bufor z odczytanymi bajtami.
+ */
+        std::string read_raw_payload(std::ifstream& in, uint64_t size) {
+            if (size > static_cast<uint64_t>(16ULL * 1024ULL * 1024ULL)) {
+                throw std::runtime_error("Zbyt duży blok metadanych nagłówka rozszerzonego TAR.");
+            }
+            std::string out(static_cast<std::size_t>(size), '\0');
+            if (size > 0) {
+                in.read(out.data(), static_cast<std::streamsize>(size));
+                if (static_cast<uint64_t>(in.gcount()) != size) {
+                    throw std::runtime_error("Niepełny blok danych nagłówka rozszerzonego TAR.");
+                }
+            }
+            uint64_t padded = align_to_block(size);
+            uint64_t pad_bytes = padded - size;
+            if (pad_bytes > 0) {
+                in.seekg(static_cast<std::streamoff>(pad_bytes), std::ios::cur);
+                if (!in) {
+                    throw std::runtime_error("Błąd przewijania dopełnienia po nagłówku rozszerzonym TAR.");
+                }
+            }
+            return out;
+        }
+
+/**
+ * @brief Parsuje rekordy formatu PAX ("<len> <key>=<value>\n") i aktualizuje nadpisania.
+ * @param payload Surowa treść bloku PAX.
+ * @param pax Struktura nadpisań dla kolejnego wpisu.
+ */
+        void parse_pax_records(const std::string& payload, PaxOverrides& pax) {
+            std::size_t pos = 0;
+            while (pos < payload.size()) {
+                std::size_t space_pos = payload.find(' ', pos);
+                if (space_pos == std::string::npos) {
+                    break;
+                }
+                std::size_t rec_len = static_cast<std::size_t>(
+                        std::strtoull(payload.substr(pos, space_pos - pos).c_str(), nullptr, 10));
+                if (rec_len == 0 || pos + rec_len > payload.size()) {
+                    break;
+                }
+
+                std::string rec = payload.substr(space_pos + 1, rec_len - (space_pos - pos) - 1);
+                if (!rec.empty() && rec.back() == '\n') {
+                    rec.pop_back();
+                }
+
+                std::size_t eq_pos = rec.find('=');
+                if (eq_pos != std::string::npos) {
+                    std::string key = rec.substr(0, eq_pos);
+                    std::string val = rec.substr(eq_pos + 1);
+                    if (key == "path") {
+                        pax.has_path = true;
+                        pax.path = std::move(val);
+                    } else if (key == "size") {
+                        pax.has_size = true;
+                        pax.size = static_cast<uint64_t>(std::strtoull(val.c_str(), nullptr, 10));
+                    } else if (key == "mtime") {
+                        pax.has_mtime = true;
+                        pax.mtime = static_cast<int64_t>(std::strtoll(val.c_str(), nullptr, 10));
+                    }
+                }
+                pos += rec_len;
+            }
+        }
+
+/**
  * @brief Formatuje znacznik czasu Unix (mtime) do postaci @c YYYY-MM-DD HH:MM:SS.
  * @param mtime Znacznik czasu Unix w sekundach.
- * @return Sformatowana data i godzina lub tekst z wartością surową w razie błędu konwersji.
+ * @return Sformatowana data i godzina lub informacja o braku daty / wartości surowej.
  */
         std::string format_mtime_readable(int64_t mtime) {
+            if (mtime == 0) {
+                return "brak/1970-01-01 00:00:00";
+            }
             std::time_t t = static_cast<std::time_t>(mtime);
             std::tm tm_buf{};
 #if defined(_POSIX_THREAD_SAFE_FUNCTIONS) || defined(__unix__) || defined(__APPLE__)
@@ -153,14 +294,11 @@ namespace archivetools {
         char header[kBlockSize];
         int zero_blocks = 0;
 
-        while (true) {
-            in.seekg(0, std::ios::cur);
-            std::streampos cur_pos = in.tellg();
-            if (cur_pos < 0) {
-                throw std::runtime_error("Błąd odczytu pozycji w pliku tar: " + tar_path);
-            }
-            uint64_t header_offset = static_cast<uint64_t>(cur_pos);
+        bool has_gnu_long_name = false;
+        std::string gnu_long_name;
+        PaxOverrides pax;
 
+        while (true) {
             in.read(header, kBlockSize);
             std::streamsize got = in.gcount();
             if (got == 0) {
@@ -179,22 +317,70 @@ namespace archivetools {
             }
             zero_blocks = 0;
 
-            std::string name = extract_c_string(header, 100);
-            if (std::string(header + 257, 5) == "ustar") {
-                std::string prefix = extract_c_string(header + 345, 155);
-                if (!prefix.empty()) {
-                    name = prefix + "/" + name;
+            char typeflag = header[156];
+            uint64_t raw_size = parse_tar_u64(header + 124, 12);
+            int64_t raw_mtime = parse_tar_signed_i64(header + 136, 12);
+
+            // GNU tar: długa nazwa pliku w osobnym bloku danych o typie 'L'
+            if (typeflag == 'L') {
+                std::string payload = read_raw_payload(in, raw_size);
+                while (!payload.empty() && payload.back() == '\0') {
+                    payload.pop_back();
+                }
+                gnu_long_name = std::move(payload);
+                has_gnu_long_name = true;
+                continue;
+            }
+
+            // Nagłówek rozszerzony PAX dla kolejnego wpisu ('x')
+            if (typeflag == 'x') {
+                std::string payload = read_raw_payload(in, raw_size);
+                parse_pax_records(payload, pax);
+                continue;
+            }
+
+            // Globalny nagłówek PAX ('g') — pomijamy jego blok danych
+            if (typeflag == 'g') {
+                uint64_t skip_bytes = align_to_block(raw_size);
+                in.seekg(static_cast<std::streamoff>(skip_bytes), std::ios::cur);
+                if (!in) {
+                    throw std::runtime_error("Błąd przewijania globalnego nagłówka PAX w: " + tar_path);
+                }
+                continue;
+            }
+
+            std::string name;
+            if (has_gnu_long_name) {
+                name = std::move(gnu_long_name);
+                gnu_long_name.clear();
+                has_gnu_long_name = false;
+            } else {
+                name = extract_c_string(header, 100);
+                if (std::string(header + 257, 5) == "ustar") {
+                    std::string prefix = extract_c_string(header + 345, 155);
+                    if (!prefix.empty()) {
+                        name = prefix + "/" + name;
+                    }
                 }
             }
 
-            char typeflag = header[156];
-            uint64_t file_size = parse_octal_u64(header + 124, 12);
-            int64_t file_mtime = static_cast<int64_t>(parse_octal_u64(header + 136, 12));
-            uint64_t data_offset = header_offset + kBlockSize;
+            if (pax.has_path) {
+                name = std::move(pax.path);
+            }
+            uint64_t file_size = pax.has_size ? pax.size : raw_size;
+            int64_t file_mtime = pax.has_mtime ? pax.mtime : raw_mtime;
+            pax = PaxOverrides{};
 
+            std::streampos data_pos = in.tellg();
+            if (data_pos < 0) {
+                throw std::runtime_error("Błąd odczytu pozycji danych w pliku tar: " + tar_path);
+            }
+            uint64_t data_offset = static_cast<uint64_t>(data_pos);
+
+            // '0' oraz '\0' (m.in. starsze archiwa V7) oznaczają zwykły plik
             if ((typeflag == '0' || typeflag == '\0') && !name.empty()) {
                 TarIndexEntry entry;
-                entry.path = name;
+                entry.path = std::move(name);
                 entry.data_offset = data_offset;
                 entry.size = file_size;
                 entry.mtime = file_mtime;
@@ -398,5 +584,3 @@ namespace archivetools {
     }
 
 } // namespace archivetools
-
-
