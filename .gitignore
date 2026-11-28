@@ -1,7 +1,11 @@
-archivtool
+aindexer
+aextractor
 hashforge
 makeshortcuts
 dupminer
+fromtar
+zip_raw_names
+pl_probe
 build/
 .idea/
 cmake-build-debug/
