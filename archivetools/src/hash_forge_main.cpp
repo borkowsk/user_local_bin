@@ -122,9 +122,9 @@ int main(int argc, char* argv[])
             std::getline(ss, date, '\t') &&
             std::getline(ss, type, '\t') &&
             std::getline(ss, path, '\t')) {
-
-            // NIE MA SENSU HASH-OWANIE ARCHIWÓW.
-            if( !type.empty()
+            //POTWIERDZONE TYPY, ZWŁASZCZA ARCHIWÓW, MOGĄ MIEĆ NA KOŃCU '!'.
+            if (!type.empty() && type.back() == '!') { type.pop_back(); }
+            if( !type.empty()// NIE MA SENSU HASH-OWANIE ARCHIWÓW.
                 &&  IGNORED.find(" "+type+" ") != std::string::npos
             )
             {
