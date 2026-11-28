@@ -4,7 +4,7 @@ project(ArchiveIndexer CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable( indexer
+add_executable( aindexer
         src/indexer.hpp
         src/trim.hpp
         src/term_colors.h
@@ -53,10 +53,16 @@ add_executable(zip_raw_names
         src/zip_raw_names_main.cpp
 )
 
+add_executable(fromtar
+        src/from_tar.hpp
+        src/from_tar_main.cpp
+        src/from_tar.cpp
+)
+
 # Kopiowanie skompilowanych plików do katalogu archivetools/ (tam, gdzie leży CMakeLists.txt)
-add_custom_command(TARGET indexer POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:indexer> "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Kopiowanie 'indexer' do ${CMAKE_CURRENT_SOURCE_DIR}"
+add_custom_command(TARGET aindexer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:aindexer> "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Kopiowanie 'aindexer' do ${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
 add_custom_command(TARGET aextractor POST_BUILD
@@ -84,4 +90,7 @@ add_custom_command(TARGET zip_raw_names POST_BUILD
         COMMENT "Kopiowanie 'zip_raw_names' do ${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-
+add_custom_command(TARGET fromtar POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:fromtar> "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMENT "Kopiowanie 'fromtar' do ${CMAKE_CURRENT_SOURCE_DIR}"
+)
