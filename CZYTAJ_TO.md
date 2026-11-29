@@ -1,31 +1,58 @@
 # user_local_bin
 
-Mała kolekcja przydatnych narzędzi dla systemu Linux do tworzenia kopii zapasowych, zarządzania uprawnieniami, obsługi programu Processing oraz indeksowania archiwów.
+Mała kolekcja przydatnych narzędzi Linux do tworzenia kopii zapasowych, zarządzania uprawnieniami, przetwarzania archiwów i indeksowania plików.
 
 ## Zawarte narzędzia
+
+### Narzędzia powłoki
 
 - `cd_backup` — kopiuje drzewo katalogów do katalogu kopii zapasowej z sygnaturą czasu w `~/backups/`.
 - `cd_resque` — próbuje odzyskać dysk lub urządzenie blokowe za pomocą GNU `ddrescue`.
 - `chmod_r` — rekursywnie zmienia uprawnienia bez zmiany znacznika czasu plików.
-- `datefixer` — rekursywnie naprawia starsze lub niepoprawne znaczniki czasu katalogów na podstawie najnowszego elementu w każdym katalogu; pomija pliki o nazwie `label`.
-- `archliberator` — wyszukuje archiwa zagnieżdżone w innych archiwach i wypakowuje je do sąsiednich katalogów `<archiwum>.archs/`. Obsługuje ZIP, RAR, 7z, TAR, TGZ, TAR.GZ, TAR.BZ2, TAR.XZ i ARJ.
-- `archivetools/` — narzędzia C++ do indeksowania zawartości archiwów (`archivtool`), tworzenia sum kontrolnych i innych skrótów plików (`hashforge`) oraz wyszukiwania zduplikowanych plików (`dupminer`).
-- ...
+- `datefixer` — rekursywnie naprawia znaczniki czasu katalogów na podstawie najnowszego elementu w każdym katalogu; pomija wpisy o nazwie `label`.
+- `archliberator` — wyszukuje archiwa zagnieżdżone w innych archiwach i wypakowuje je do sąsiednich katalogów `<archiwum>.archs/`. Obsługuje archiwa ZIP, RAR, 7z, TAR, TGZ, TAR.GZ, TAR.BZ2, TAR.XZ i ARJ.
 - `processing` — uruchamia Processing 4.x, opcjonalnie z podaną ścieżką do pliku.
+
+### Narzędzia C++ do archiwów
+
+Narzędzia z katalogu [`archivetools/`](archivetools/) są budowane za pomocą CMake:
+
+- `aindexer` — rekursywnie indeksuje katalogi i zawartość archiwów do pliku TSV.
+- `aextractor` — przywraca pliki z indeksowanej listy TSV i bezpiecznie obsługuje kolizje nazw.
+- `hashforge` — tworzy tabelę skrótów lub opisów plików na podstawie indeksu.
+- `dupminer` — wyszukuje zduplikowane pliki przy użyciu tabeli skrótów.
+- `pl_probe` — wykrywa polskie kodowania tekstu i konwertuje dane do UTF-8.
+- `zip_raw_names` — wyświetla surowe nazwy plików z Central Directory archiwum ZIP na potrzeby analizy kodowania.
+- `fromtar` — indeksuje archiwa TAR i wypakowuje pojedyncze pliki bez rozpakowywania całego archiwum.
+
+Szczegółową dokumentację narzędzi C++ znajdziesz w [`archivetools/README.txt`](archivetools/README.txt).
 
 ## Instalacja
 
-Sklonuj lub pobierz to repozytorium, a następnie uruchom instalator z katalogiem docelowym, do którego mają zostać zainstalowane narzędzia. Na przykład, aby zainstalować narzędzia w `~/.local/bin`:
+Sklonuj lub pobierz repozytorium, a następnie uruchom instalator z katalogiem docelowym, do którego mają zostać zainstalowane narzędzia:
 
 ```sh
 ./install.sh ~/.local/bin
 ```
 
-Instalator kopiuje pliki wykonywalne z katalogu głównego repozytorium oraz z `archivetools/` do wskazanego katalogu. Zapytanie o kompilację narzędzi C++ można potwierdzić klawiszem `t`, albo pominąć, naciskając Enter.
+Instalator kopiuje pliki wykonywalne z katalogu głównego repozytorium i z `archivetools/` do katalogu docelowego.
 
-Jeżeli katalog docelowy nie znajduje się jeszcze w zmiennej `PATH`, instalator wypisze polecenie do dodania do `~/.profile` oraz instrukcję, jak zastosować zmianę. Zalecanym katalogiem docelowym jest `~/.local/bin`.
+Instalator zapyta, czy zbudować narzędzia C++ do archiwów. Odpowiedz `t`, `y` lub `yes`, aby uruchomić `archivetools/build.sh`, albo naciśnij Enter, aby pominąć kompilację. Po pominięciu kompilacji narzędzia C++ pozostaną niedostępne, chyba że zostały już wcześniej zbudowane.
 
-## Używanie narzędzi powłoki
+Jeśli katalog docelowy nie znajduje się jeszcze w zmiennej `PATH`, instalator wypisze polecenie do dodania do `~/.profile` oraz instrukcję zastosowania zmiany. Zalecanym miejscem instalacji narzędzi użytkownika jest `~/.local/bin`.
+
+Aby zbudować narzędzia C++ ręcznie:
+
+```sh
+cd archivetools
+./build.sh
+```
+
+Kompilacja wymaga CMake 3.12 lub nowszego oraz kompilatora obsługującego C++17.
+
+## Używanie narzędzi
+
+### Narzędzia powłoki
 
 ```sh
 cd_backup [katalog]
@@ -36,24 +63,48 @@ archliberator <katalog>
 processing [plik]
 ```
 
-`cd_backup` kopiuje wskazany katalog, lub bieżący katalog, gdy nie podano argumentu, do `~/backups/<sygnatura_czasu>/`. Sygnatura czasu pochodzi ze znacznika czasu modyfikacji katalogu źródłowego.
+- `cd_backup` kopiuje wskazany katalog lub bieżący katalog, gdy nie podano argumentu, do `~/backups/<sygnatura_czasu>/`. Sygnatura czasu pochodzi ze znacznika czasu modyfikacji katalogu źródłowego.
+- `cd_resque` używa GNU `ddrescue` do utworzenia obrazu ISO oraz pliku dziennika/mapy dla urządzenia blokowego. Wymagany rdzeń nazwy określa nazwy plików wynikowych; opcjonalne urządzenie blokowe domyślnie to `/dev/sda`.
+- `chmod_r` rekursywnie stosuje podany tryb `chmod` do katalogu docelowego i jego zawartości. Bez argumentów używa bieżącego katalogu i trybu `u+w`.
+- `datefixer` przechodzi drzewo katalogów od najgłębszych katalogów w górę i ustawia znacznik czasu każdego katalogu na znacznik czasu jego najnowszego bezpośredniego elementu. Pomija wpisy o nazwie `label`.
+- `archliberator` wielokrotnie przeszukuje drzewo katalogów w poszukiwaniu obsługiwanych zagnieżdżonych archiwów i wypakowuje każde z nich do sąsiedniego katalogu `.archs/`.
+- `processing` uruchamia `/opt/processing/bin/Processing`. Jeśli podano plik, przekazuje jego bezwzględną ścieżkę do programu Processing.
 
-`cd_resque` używa GNU `ddrescue` do utworzenia obrazu ISO oraz pliku dziennika/mapy dla urządzenia blokowego. Wymagany rdzeń nazwy określa nazwy plików wynikowych; opcjonalne urządzenie blokowe domyślnie ma wartość `/dev/sda`. Wynikiem są `<rdzeń_nazwy>.iso` i `<rdzeń_nazwy>.log`.
+### Narzędzia C++ do archiwów
 
-`chmod_r` rekursywnie stosuje podany tryb `chmod` do katalogu docelowego i jego zawartości. Bez argumentów używa bieżącego katalogu i trybu `u+w` (dodaje prawo zapisu dla właściciela). Do celów czasowych można pominąć opcję `-v`; skrypt próbuje zachować oryginalne znaczniki czasu.
+```sh
+aindexer ścieżka/do/katalogu ścieżka/do/index_master.tsv
+aextractor plik_z_listą.tsv katalog_bazowy_archiwum katalog_docelowy
+hashforge index_master.tsv typ_skrótu ścieżka/do/katalogu_bazowego
+# typy skrótów: tlsh | ssdeep | sha256 | md5 | file
+dupminer plik_ze_skrótami [typ_skrótu]
+pl_probe [-l|--per-line] [plik_wejściowy]
+zip_raw_names archiwum.zip [--null]
+fromtar [--altd|--altd=<katalog>] <archiwum.tar>
+fromtar [--altd|--altd=<katalog>] <archiwum.tar> --list|-l
+fromtar [--altd|--altd=<katalog>] <archiwum.tar> <plik> [katalog|--stdout]
+```
 
-`datefixer` ustawia znacznik czasu każdego katalogu na znacznik najnowszego bezpośredniego elementu, przechodząc drzewo od najgłębszych katalogów w górę. Pomija elementy o nazwie `label`. Jeżeli katalog nie ma potomków, zachowuje istniejącą datę. Katalogami podlegającymi zmianie są tylko te, których nazwa nie zaczyna się od `.`.
+Przykłady:
 
-`archliberator` wielokrotnie przeszukuje wskazane drzewo katalogów w poszukiwaniu zagnieżdżonych archiwów ZIP, RAR, 7z, TAR, TGZ, TAR.GZ, TAR.BZ2, TAR.XZ i ARJ. Zawartość każdego archiwum wypakowywana jest do sąsiedniego katalogu `<nazwa_archiwum>.archs/`. Zaszyfrowane archiwa są pomijane, a wypakowane pliki mogą zostać ponownie sprawdzone podczas kolejnych przebiegów.
+```sh
+# Indeksuj katalog kopii zapasowej
+ aindexer /data/backups backups.tsv
 
-`...`
+# Utwórz opis SHA-256 i znajdź zduplikowane pliki
+hashforge backups.tsv sha256 /data/backups
+dupminer backups.sha256
 
-`processing` uruchamia zainstalowany plik wykonywalny Processing z `/opt/processing/bin/Processing`. Jeżeli podano ścieżkę do pliku, konwertuje ją do ścieżki bezwzględnej i przekazuje Processingowi w celu otwarcia, co jest jedynym sposobem żeby Processing 4.x otworzył wskazane kody żródłowe - ścieżki względne nie działają.
+# Sprawdź i przeanalizuj surowe nazwy plików ZIP
+zip_raw_names non_utf8.zip --null | pl_probe -l
 
-Szczegółowe informacje o narzędziach C++ znajdziesz w [`archivetools/README.txt`](archivetools/README.txt).
+# Wyświetl zawartość lub wypakuj pojedynczy plik z archiwum TAR
+fromtar /data/backup.tar --list
+fromtar /data/backup.tar "subdirectory/file.txt" /tmp
+fromtar /data/backup.tar "subdirectory/file.txt" --stdout
+```
 
 [Read in English](README.md)
-
 
 **COFFEE/KAFKA**
 
