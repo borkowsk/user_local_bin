@@ -2,6 +2,7 @@
  * @file from_tar.cpp
  * @brief Implementacja funkcji budujących, wczytujących, prezentujących i wykorzystujących indeks TAR.
  * Created by borkowsk on 28.11.26.
+ * @authors GEMINI and W. Borkowski
  * @details
  * Zaktualizowana implementacja:
  * Wersja obsługująca różne warianty kodowania nagłówków w plikach tar:

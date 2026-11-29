@@ -1,6 +1,8 @@
 /**
  * @file from_tar_index.hpp
  * @brief Obsługa alternatywnego (awaryjnego) katalogu dla plików indeksu TAR.
+ * Created by borkowsk on 29.11.26.
+ * @authors GEMINI and W. Borkowski
  */
 
 #pragma once

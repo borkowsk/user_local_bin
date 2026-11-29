@@ -2,6 +2,7 @@
  * @file from_tar_main.cpp
  * @brief Program CLI budujący indeks TAR, wypisujący go tekstowo lub wydobywający plik przez seek.
  * Created by borkowsk on 28.11.26.
+ * @authors GEMINI and W. Borkowski
  */
 
 #include "from_tar.hpp"

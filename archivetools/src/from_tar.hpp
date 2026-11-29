@@ -2,6 +2,7 @@
  * @file from_tar.hpp
  * @brief Indeksowanie offsetów bajtowych archiwów TAR oraz szybki odczyt plików przez seek.
  * Created by borkowsk on 28.11.26.
+ * @authors GEMINI and W. Borkowski
  */
 
 #pragma once
