@@ -1,27 +1,93 @@
+```vim help file
 archivetools/
 ├── build.sh                  <-- Skrypt bash sterujący kompilacją z linii komend
-├── CMakeLists.txt            <-- Konfiguracja kompilacji (kompatybilna wstecznie)
+├── CMakeLists.txt            <-- Konfiguracja kompilacji z siedmioma programami wykonywalnymi
 ├── CZYTAJ_TO.txt             <-- ten plik
+├── README.txt                <-- skrócona, angielskojęzyczna wersja opisu katalogu
 └── src
-    ├── a7z_indexer.cpp       <-- Obsługa listowania ZIP/RAR/TAR/ARJ
-    ├── arch_extractor.cpp    <-- Funkcja wypakowująca pliki z archiwów
-    ├── dupl_miner_main.cpp   <-- Narzędzie wyszukujące duplikaty plików na podstawie hashy (`dupminer`)
-    ├── file_types.cpp        <-- Testowanie typów plików, zwłaszcza typów archiwów.
-    ├── hash_forge.hpp        <-- Nagłówki wspólnych funkcji pomocniczych dla `hashforge`
-    ├── hash_forge_main.cpp   <-- Narzędzie tworzące tablice hashy i informacji (tlsh,ssdeep,sha256,md5,file)
-    ├── hasher.cpp            <-- Lekka implementacja SHA-256
-    ├── indexer.hpp           <-- Niezbędne wspólne deklaracje
-    ├── indexer_main.cpp      <-- Indeksowanie katalogów z archiwami. Obsługa argumentów CLI i przechodzenie po katalogach (std::filesystem)
-    ├── rar_indexer.cpp       <-- Obsługa listowania ZIP/RAR/TAR/ARJ
-    ├── tar_indexer.cpp       <-- Obsługa listowania ZIP/RAR/TAR/ARJ
-    ├── trim.hpp              <-- Usuwanie spacji wokół łańcucha tekstowego
-    └── zip_indexer.cpp       <-- Obsługa listowania ZIP/RAR/TAR/ARJ
+    ├── a7z_indexer.cpp       <-- Obsługa listowania archiwów 7z dla narzędzia aindexer
+    ├── arch_extractor.cpp    <-- Wspólna funkcja wypakowująca pliki z archiwów
+    ├── dupl_miner_main.cpp   <-- Punkt wejścia narzędzia dupminer: grupowanie duplikatów według hashy
+    ├── encprobe_pl_main.cpp  <-- Punkt wejścia narzędzia pl_probe: rozpoznawanie kodowania i konwersja do UTF-8
+    ├── extractor_main.cpp    <-- Punkt wejścia narzędzia aextractor: odtwarzanie plików z listy TSV
+    ├── file_types.cpp        <-- Rozpoznawanie typów plików i archiwów (ZIP, RAR, TAR, TGZ, 7Z)
+    ├── from_tar.cpp          <-- Implementacja budowy indeksu TAR i wydobywania danych przez seek
+    ├── from_tar.hpp          <-- Deklaracje API szybkiego indeksu i ekstrakcji TAR
+    ├── from_tar_index.hpp    <-- Obsługa alternatywnej lokalizacji i zapisu indeksu TAR
+    ├── from_tar_main.cpp     <-- Punkt wejścia narzędzia fromtar
+    ├── hash_forge.hpp        <-- Wspólne deklaracje i funkcje pomocnicze używane przez hashforge
+    ├── hash_forge_main.cpp   <-- Punkt wejścia narzędzia hashforge: tworzenie tabel hashy i opisów file
+    ├── hasher.cpp            <-- Pomocniczy moduł; aktualnie lekki opis implementacji SHA-256
+    ├── indexer.hpp           <-- Wspólne deklaracje i definicje modułu indeksującego
+    ├── indexer_main.cpp      <-- Punkt wejścia narzędzia aindexer: indeksowanie katalogów i archiwów
+    ├── polish_encoding.hpp    <-- Rozpoznawanie polskich kodowań i konwersja surowych danych do UTF-8
+    ├── rar_indexer.cpp        <-- Obsługa listowania archiwów RAR dla narzędzia aindexer
+    ├── system_with_guard.cpp  <-- Bezpieczne wykonywanie poleceń systemowych i obsługa błędów potoków
+    ├── tar_indexer.cpp        <-- Obsługa listowania archiwów TAR/TGZ dla narzędzia aindexer
+    ├── term_colors.h          <-- Definicje kolorowania komunikatów terminalowych
+    ├── tool_funcs.cpp         <-- Wspólne funkcje narzędziowe, np. sprawdzanie narzędzi i cytowanie nazw plików
+    ├── trim.hpp               <-- Narzędzie do usuwania białych znaków z brzegów tekstu
+    ├── zip_indexer.cpp        <-- Obsługa listowania archiwów ZIP dla narzędzia aindexer
+    └── zip_raw_names_main.cpp <-- Punkt wejścia narzędzia zip_raw_names: surowe nazwy z Central Directory ZIP
+
+PROGRAMY:
+  aindexer       Indeksuje katalog rekurencyjnie i wypisuje TSV o kolumnach:
+                 ROZMIAR, DATA_MOD, TYP, ŚCIEŻKA_WZGLĘDNA. Zawartość ZIP/RAR/TAR/7Z
+                 jest dopisywana jako dodatkowe wiersze po nazwach z separatorem //.
+
+  aextractor     Odtwarza dane z listy TSV. Zachowuje daty modyfikacji, sortuje wpisy
+                 chronologicznie i pomija pliki już istniejące o identycznym rozmiarze i czasie.
+                 W razie kolizji nazwy dodaje przyrostki (001), (002), itd.
+
+  hashforge      Tworzy plik hashy/opisu na podstawie indeksu TSV i katalogu bazowego.
+                 Obsługiwane typy: tlsh, ssdeep, sha256, md5, file.
+
+  dupminer       Wyszukuje i grupuje duplikaty na podstawie pliku hashy. Wynik trafia do
+                 pliku o rozszerzeniu .<typ_hashu>.dup.
+
+  pl_probe       Rozpoznaje kodowanie polskie surowych danych i wypisuje wynik jako UTF-8.
+                 Domyślnie czyta stdin lub plik; -l/--per-line analizuje każdą linię osobno.
+
+  zip_raw_names  Wypisuje surowe bajty nazw plików zapisanych w Central Directory archiwum ZIP.
+                 Przydaje się przed przekodowaniem dla narzędzi analizy nazw kodowanych nie-UTF8.
+
+  fromtar        Buduje indeks TAR, listuje jego zawartość albo wydobywa wskazany plik
+                 bez pełnego rozpakowywania archiwum. Obsługuje --altd/--altd=<katalog>.
 
 UŻYCIE:
-archivtool  sciezka/do/twoich/backupow   index_master.tsv
-hashforge   index_master.tsv  typ_hashu  sciezka/do/twoich/backupow
-dupminer    plik_z_hashami   [typ_hashu]
+aindexer      ścieżka/do/katalogu ścieżka/do/index_master.tsv
 
-Przykład dla narzędzia dupminer:
-dupminer  backup.hash256
+aextractor    plik_z_listą.tsv katalog_bazowy_archiwów katalog_docelowy
 
+hashforge     index_master.tsv  typ_hashu  ścieżka/do/katalogu_bazowego
+              typy: tlsh | ssdeep | sha256 | md5 | file
+
+dupminer      plik_z_hashami  [typ_hashu]
+
+pl_probe      [-l|--per-line] [plik_wejściowy]
+
+zip_raw_names <archiwum.zip> [--null]
+
+fromtar      [--altd|--altd=<katalog>] <archiwum.tar>
+fromtar      [--altd|--altd=<katalog>] <archiwum.tar> --list|-l
+fromtar      [--altd|--altd=<katalog>] <archiwum.tar> <plik> [katalog|--stdout]
+
+PRZYKŁADY:
+aindexer /dane/backupy backupy.tsv
+
+hashforge backupy.tsv sha256 /dane/backupy
+
+dupminer backupy.sha256
+
+zip_raw_names nie_utf8.zip --null | pl_probe -l
+
+fromtar /dane/backup.tar --list
+fromtar /dane/backup.tar "podkatalog/plik.txt" /tmp
+fromtar /dane/backup.tar "podkatalog/plik.txt" --stdout
+
+KOMPILACJA:
+./build.sh
+
+Po kompilacji CMake kopiuje wykonywalne pliki z katalogu build do katalogu archivetools:
+aindexer, aextractor, hashforge, dupminer, pl_probe, zip_raw_names oraz fromtar.
+```
