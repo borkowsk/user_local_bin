@@ -553,19 +553,62 @@ namespace archivetools {
         return entries;
     }
 
+    namespace {
+
+/**
+ * @brief Tworzy nagłówek kolumny wyrównany do zadanej szerokości przez dopisanie znaków '_'.
+ */
+        std::string pad_header_underscore(const std::string& label, std::size_t width) {
+            if (label.size() >= width) {
+                return label;
+            }
+            return label + std::string(width - label.size(), '_');
+        }
+
+    } // namespace
+
     void print_tar_index_human_readable(const std::vector<TarIndexEntry>& entries,
                                         std::ostream& os) {
-        os << "Liczba wpisów: " << entries.size() << "\n";
+        std::size_t max_idx_len = std::to_string(entries.empty() ? 0 : entries.size() - 1).size();
+        std::size_t max_off_len = 0;
+        std::size_t max_sz_len  = 0;
+        std::size_t max_mt_len  = 0;
+
+        for (const auto& e : entries) {
+            max_off_len = std::max(max_off_len, std::to_string(e.data_offset).size());
+            max_sz_len  = std::max(max_sz_len,  std::to_string(e.size).size());
+            max_mt_len  = std::max(max_mt_len,  std::to_string(e.mtime).size());
+        }
+
+        const std::size_t w_index = std::max<std::size_t>(5, max_idx_len);
+        const std::size_t w_off   = std::max<std::size_t>(6, max_off_len);
+        const std::size_t w_size  = std::max<std::size_t>(4, max_sz_len);
+        const std::size_t w_mtime = std::max<std::size_t>(5, max_mt_len);
+        constexpr std::size_t w_dt = 19; // "YYYY-MM-DD HH:MM:SS"
+
+        // Nagłówek TSV z uzupełnieniem '_'
+        os << pad_header_underscore("index", w_index)   << '\t'
+           << pad_header_underscore("offset", w_off)    << '\t'
+           << pad_header_underscore("size", w_size)     << '\t'
+           << pad_header_underscore("mtime", w_mtime)   << '\t'
+           << pad_header_underscore("datetime", w_dt)   << '\t'
+           << "path-->\n";
+
+        // Wiersze danych
         for (std::size_t i = 0; i < entries.size(); ++i) {
             const auto& e = entries[i];
-            os << "[" << i << "] "
-               << "offset=" << e.data_offset << " B | "
-               << "rozmiar=" << e.size << " B | "
-               << "mtime=" << format_mtime_readable(e.mtime) << " (" << e.mtime << ") | "
-               << "ścieżka=";
+            std::string dt_str = (e.mtime == 0) ? "-" : format_mtime_readable(e.mtime);
+
+            os << std::setw(static_cast<int>(w_index)) << i             << '\t'
+               << std::setw(static_cast<int>(w_off))   << e.data_offset << '\t'
+               << std::setw(static_cast<int>(w_size))  << e.size        << '\t'
+               << std::setw(static_cast<int>(w_mtime)) << e.mtime       << '\t'
+               << std::setw(static_cast<int>(w_dt))    << dt_str        << '\t';
+
             os.write(e.path.data(), static_cast<std::streamsize>(e.path.size()));
-            os << "\n";
+            os << '\n';
         }
+
         if (!os) {
             throw std::runtime_error("Błąd zapisu zawartości indeksu na strumień wyjściowy.");
         }
