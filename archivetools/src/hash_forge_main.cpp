@@ -36,8 +36,50 @@ void print_help(const char* prog_name,const char* version=nullptr)
               << " <plik_indeksu.tsv> <tlsh|ssdeep|md5|sha256|file> <katalog_bazowy_archiwów>\n";
 }
 
-term_colors COLOR{true}; ///< Klasa udostępniająca kolory, jeśli terminal to umożliwia.
+/**
+ * @brief Próbuje otworzyć docelowy plik wyników haszowania; w razie błędu
+ * wypisuje ostrzeżenie i otwiera plik o tej samej nazwie w katalogu /tmp.
+ */
+bool open_hash_output_with_fallback(const fs::path& preferred_path,
+                                    std::ofstream& out,
+                                    fs::path& actual_path) {
+    errno = 0;
+    out.open(preferred_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (out.is_open()) {
+        actual_path = preferred_path;
+        return true;
+    }
 
+    const int first_err = errno;
+    const fs::path fallback_path = fs::path("/tmp") / preferred_path.filename();
+
+    std::cerr <<COLOR.WR << "Ostrzeżenie: nie można otworzyć pliku wynikowego '"
+              <<COLOR._2 << preferred_path.string()
+              <<COLOR.WR << "' [" << std::strerror(first_err)
+              << "]. Próbuję otworzyć w "
+              <<COLOR._2 << "/tmp: '" << fallback_path.string()
+              <<COLOR.NR << std::endl;
+
+    errno = 0;
+    out.open(fallback_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (!out.is_open()) {
+        const int second_err = errno;
+        std::cerr <<COLOR.ER << "Błąd: nie można otworzyć pliku wynikowego również w /tmp: '"
+                  <<COLOR._2 << fallback_path.string()
+                  <<COLOR.ER << "' [" << std::strerror(second_err)
+                  <<COLOR.NR << std::endl;
+        return false;
+    }
+
+    actual_path = fallback_path;
+    std::cerr <<COLOR.WR << "Informacja: wyniki będą zapisywane do '"
+              <<COLOR._2 << actual_path.string()
+              <<COLOR.NR <<std::endl;
+    return true;
+}
+
+term_colors COLOR{true}; ///< Klasa udostępniająca kolory, jeśli terminal to umożliwia.
+unsigned TIME_LIMIT=20;
 std::string IGNORED=" ARJ TAR RAR ZIP 7Z GZ TGZ "; ///< Typy, dla których nie robi się hashy (archiwa).
 
 int main(int argc, char* argv[])
@@ -81,15 +123,13 @@ int main(int argc, char* argv[])
 
     // Tworzenie nazwy pliku wynikowego (np. "indeks.tsv" -na> "indeks.tlsh" / "indeks.ssdeep")
     // Plik wynikowy ląduje tam, gdzie plik indeksu (lub można to zmienić wg uznania)
-    //fs::path output_hash_path = "/tmp/tymczasem_hashforge_debug"; //DEBUG
-    //std::cerr<<COLOR.WR<<"UWAGA ! OUTPUT TYMCZASOWY DLA DEBUGGINGU - TRAFIA DO /tmp !!!"<<COLOR.NR<<std::endl;
-    fs::path output_hash_path = index_tsv_path; //NORMAL
+    fs::path output_hash_path = index_tsv_path;
     output_hash_path.replace_extension("." + hash_type);
 
-    std::ofstream out(output_hash_path, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        std::cerr <<COLOR.ER<< "Błąd: Nie można utworzyć pliku wynikowego: " << output_hash_path <<COLOR.NR<<std::endl;
-        return 1;
+    std::ofstream out;
+    fs::path actual_output_path;
+    if (!open_hash_output_with_fallback(output_hash_path, out, actual_output_path)) {
+        return 1; // lub rzucenie wyjątku / obsługa błędu zgodnie z resztą funkcji
     }
 
     // Generowanie unikalnej nazwy pliku błędów dla tej konkretnej instancji programu
@@ -122,9 +162,13 @@ int main(int argc, char* argv[])
             std::getline(ss, date, '\t') &&
             std::getline(ss, type, '\t') &&
             std::getline(ss, path, '\t')) {
+
             //POTWIERDZONE TYPY, ZWŁASZCZA ARCHIWÓW, MOGĄ MIEĆ NA KOŃCU '!'.
-            if (!type.empty() && type.back() == '!') { type.pop_back(); }
-            if( !type.empty()// NIE MA SENSU HASH-OWANIE ARCHIWÓW.
+            if (!type.empty() && type.back() == '!')
+            { type.pop_back(); }
+
+            // NIE MA SENSU HASH-OWANIE ARCHIWÓW.
+            if( !type.empty()
                 &&  IGNORED.find(" "+type+" ") != std::string::npos
             )
             {
@@ -137,10 +181,14 @@ int main(int argc, char* argv[])
             }
 
             // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
-            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir); //Jak coś nie wyszło to może też zwrócić pusta ścieżkę.
+            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
             //if(verbose) std::cout<<path<<" -> "<<physical_file<<std::endl;
 
-            if (!physical_file.empty() && fs::exists(physical_file) && fs::file_size(physical_file) > 0) {
+            if (!physical_file.empty()
+            && fs::exists(physical_file)
+            && fs::file_size(physical_file) > 0
+            )
+            {
                 std::string cmd;
                 if (hash_type == "tlsh") {
                     cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";

@@ -15,6 +15,8 @@
 
 namespace fs = std::filesystem;
 
+extern unsigned TIME_LIMIT;
+
 /// Pomocnicza funkcja generująca losowy prefiks na wypadek kolizji nazw pliku.
 inline std::string generate_random_prefix() {
     std::random_device rd;
@@ -106,8 +108,9 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     if (filename_lower.find(".tar.gz") != std::string::npos || filename_lower.find(".tgz") != std::string::npos)
     {
         cmd = "tar -O -xzf " + shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".tar" || ext == ".TAR") {
-        cmd = "tar -O -xf " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (ext == ".tar" || ext == ".TAR" || ext == ".TaR" || ext == ".Tar") {
+        //cmd = "tar -O -xf " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+        cmd = "fromtar --altd " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
     } else if (ext == ".zip" || ext == ".ZIP" || ext == ".ZiP" || ext == ".Zip") {
         cmd = "unzip -p " +    shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
     } else if (ext == ".rar" || ext == ".RAR" || ext == ".RaR" || ext == ".Rar") {
@@ -119,7 +122,8 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     if (!cmd.empty()) {
         //std::cout<<cmd<<std::endl;
         //std::system(cmd.c_str());
-        auto tmp=system_with_guard(cmd,10,error_log_path,err_contains_password_prompt,"Hashforge"); if(tmp<0) { std::cerr<<COLOR.ER<<"Nie udało się wypakować pliku '"<<COLOR._2<<full_archive_path<<COLOR.ER<<"'"<<COLOR.NR<<std::endl; fail=true;}
+        auto ret_code=system_with_guard(cmd,TIME_LIMIT, error_log_path, err_contains_password_prompt, "Hashforge");
+        if(ret_code < 0) { std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'" << COLOR.NR << std::endl; fail=true;}
         when_pipe_errors_logged(error_log_path.string(),entry_path_str,ext.c_str()+1); //To nie odróżnia ostrzeń od błędów więc się nie da...
         std::error_code ec;
         fs::remove(error_log_path, ec);
