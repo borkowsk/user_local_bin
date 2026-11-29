@@ -6,12 +6,9 @@
 
 #include "from_tar.hpp"
 
-#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
-
-namespace fs = std::filesystem;
 
 namespace {
 
@@ -21,11 +18,11 @@ namespace {
  */
     void print_usage(const char* prog_name) {
         std::cerr << "Użycie:\n"
-                  << "  " << prog_name << " <archiwum.tar>                      "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar>                      "
                   << "(buduje lub przebudowuje indeks)\n"
-                  << "  " << prog_name << " <archiwum.tar> --list|-l            "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar> --list|-l            "
                   << "(wypisuje zawartość indeksu w postaci tekstowej)\n"
-                  << "  " << prog_name << " <archiwum.tar> <plik> [katalog|--stdout] "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar> <plik> [katalog|--stdout] "
                   << "(wydobywa plik z użyciem indeksu)\n";
     }
 
@@ -38,34 +35,58 @@ namespace {
  * @return Kod wyjścia: @c 0 sukces, @c 1 błąd, @c 2 nie znaleziono pliku w archiwum.
  */
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
+    from_tar_index::AltIndexConfig alt_cfg;
+    std::vector<std::string> pos_args;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            print_usage(argv[0]);
+            return 0;
+        }
+        if (arg == "--altd") {
+            alt_cfg.enabled = true;
+            alt_cfg.alt_dir = "/tmp";
+        } else if (arg.rfind("--altd=", 0) == 0) {
+            alt_cfg.enabled = true;
+            alt_cfg.alt_dir = arg.substr(7);
+            if (alt_cfg.alt_dir.empty()) {
+                alt_cfg.alt_dir = "/tmp";
+            }
+        } else {
+            pos_args.push_back(std::move(arg));
+        }
+    }
+
+    if (pos_args.empty()) {
         print_usage(argv[0]);
         return 1;
     }
 
-    std::string tar_path = argv[1];
-    std::string second_arg = (argc >= 3) ? argv[2] : "";
-    std::string third_arg = (argc >= 4) ? argv[3] : "";
+    const std::string& tar_path = pos_args[0];
+    const std::string second_arg = (pos_args.size() >= 2) ? pos_args[1] : "";
+    const std::string third_arg = (pos_args.size() >= 3) ? pos_args[2] : "";
 
-    std::string index_path = archivetools::default_tar_index_path(tar_path);
-    bool list_index = (argc >= 3 && (second_arg == "--list" || second_arg == "-l"));
+    const std::string index_path = archivetools::default_tar_index_path(tar_path);
+    const bool rebuild_only = (pos_args.size() == 1);
+    const bool list_index = (pos_args.size() >= 2 && (second_arg == "--list" || second_arg == "-l"));
 
     try {
         std::vector<archivetools::TarIndexEntry> entries;
+        std::string existing_index;
+        bool has_index = archivetools::locate_tar_index(index_path, alt_cfg, existing_index);
 
-        // Wywołanie z jednym parametrem zawsze przebudowuje indeks od nowa;
-        // w pozostałych przypadkach indeks tworzony jest tylko wtedy, gdy jeszcze nie istnieje.
-        if (argc == 2 || !fs::exists(index_path)) {
+        if (rebuild_only || !has_index) {
+            std::string saved_path;
             std::cerr << "Buduję indeks dla: " << tar_path << "\n";
-            entries = archivetools::build_and_save_tar_index(tar_path, index_path);
+            entries = archivetools::build_and_save_tar_index(tar_path, index_path, alt_cfg, &saved_path);
+            if (rebuild_only) {
+                std::cerr << "Zindeksowano wpisów: " << entries.size()
+                          << " -> " << saved_path << "\n";
+                return 0;
+            }
         } else {
-            entries = archivetools::load_tar_index(index_path);
-        }
-
-        if (argc == 2) {
-            std::cerr << "Zindeksowano wpisów: " << entries.size()
-                      << " -> " << index_path << "\n";
-            return 0;
+            entries = archivetools::load_tar_index(existing_index, alt_cfg);
         }
 
         if (list_index) {

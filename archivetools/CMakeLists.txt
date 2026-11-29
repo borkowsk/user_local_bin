@@ -26,6 +26,7 @@ add_executable( aextractor
         src/tool_funcs.cpp
         src/system_with_guard.cpp
         src/extractor_main.cpp
+        src/from_tar_index.hpp
 )
 
 add_executable( hashforge
@@ -57,6 +58,7 @@ add_executable(fromtar
         src/from_tar.hpp
         src/from_tar_main.cpp
         src/from_tar.cpp
+        src/from_tar_index.hpp
 )
 
 # Kopiowanie skompilowanych plików do katalogu archivetools/ (tam, gdzie leży CMakeLists.txt)

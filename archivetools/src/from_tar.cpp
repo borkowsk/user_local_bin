@@ -8,7 +8,8 @@
  * - puste/zerowe/spacyjne pola ósemkowe (mtime = 0, gdy brak daty),
  * - kodowanie binarne GNU base-256 (0x80 dla dodatnich/zerowych oraz 0xFF dla ujemnych wartości mtime i size),
  * - nadpisanie nazwy z rekordu GNU 'L' (././@LongLink) oraz podstawowych atrybutów PAX 'x' (path, size, mtime),
- *   nadal "bajt w bajt", bez przekodowywania znaków.
+ *   nadal "bajt w bajt", bez przekodowywania znaków,
+ * - awaryjny zapis i odczyt indeksu w katalogu alternatywnym (from_tar_index).
  */
 
 #include "from_tar.hpp"
@@ -16,10 +17,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -50,8 +53,6 @@ namespace archivetools {
 
 /**
  * @brief Sprawdza, czy blok 512 bajtów składa się wyłącznie z zer.
- * @param block Wskaźnik do bufora 512-bajtowego.
- * @return "@c" `true`, jeśli wszystkie bajty równe są "@c" '\0'.
  */
         bool is_zero_block(const char* block) {
             for (std::size_t i = 0; i < kBlockSize; ++i) {
@@ -64,9 +65,6 @@ namespace archivetools {
 
 /**
  * @brief Wyciąga ciąg bajtów zakończony znakiem NUL lub ograniczony maksymalną długością.
- * @param buf Bufor wejściowy.
- * @param max_len Maksymalna liczba analizowanych bajtów.
- * @return Ciąg znaków skopiowany bajt w bajt bez przekodowywania.
  */
         std::string extract_c_string(const char* buf, std::size_t max_len) {
             std::size_t len = 0;
@@ -78,9 +76,6 @@ namespace archivetools {
 
 /**
  * @brief Parsuje pole liczbowe TAR (ósemkowe lub binarne GNU base-256) jako wartość ze znakiem.
- * @param buf Bufor pola liczbowego nagłówka TAR.
- * @param len Długość pola w bajtach.
- * @return Odczytana wartość całkowita ze znakiem lub @c 0 przy pustym/nieustawionym polu.
  */
         int64_t parse_tar_signed_i64(const char* buf, std::size_t len) {
             if (len == 0) {
@@ -89,10 +84,8 @@ namespace archivetools {
 
             const unsigned char first = static_cast<unsigned char>(buf[0]);
 
-            // Format binarny GNU base-256: bit 0x80 w pierwszym bajcie
             if ((first & 0x80U) != 0U) {
                 if (first == 0xFFU) {
-                    // Liczba ujemna w kodzie uzupełnień do dwóch (big-endian)
                     uint64_t mag = 0;
                     for (std::size_t i = 0; i < len; ++i) {
                         unsigned char inv = static_cast<unsigned char>(~static_cast<unsigned char>(buf[i]));
@@ -105,7 +98,6 @@ namespace archivetools {
                     return -static_cast<int64_t>(mag);
                 }
 
-                // Liczba nieujemna (typowo first == 0x80), big-endian
                 uint64_t val = static_cast<uint64_t>(first & 0x7FU);
                 for (std::size_t i = 1; i < len; ++i) {
                     val = (val << 8) | static_cast<uint64_t>(static_cast<unsigned char>(buf[i]));
@@ -116,7 +108,6 @@ namespace archivetools {
                 return static_cast<int64_t>(val);
             }
 
-            // Standardowy zapis ósemkowy (z tolerancją spacji i zer wiodących/końcowych)
             std::string s;
             s.reserve(len);
             for (std::size_t i = 0; i < len; ++i) {
@@ -145,10 +136,7 @@ namespace archivetools {
         }
 
 /**
- * @brief Parsuje pole liczbowe TAR (ósemkowe lub binarne GNU base-256) jako wartość bez znaku.
- * @param buf Bufor pola liczbowego nagłówka TAR.
- * @param len Długość pola w bajtach.
- * @return Odczytana wartość całkowita bez znaku lub @c 0 przy pustym polu.
+ * @brief Parsuje pole liczbowe TAR jako wartość bez znaku.
  */
         uint64_t parse_tar_u64(const char* buf, std::size_t len) {
             int64_t v = parse_tar_signed_i64(buf, len);
@@ -157,8 +145,6 @@ namespace archivetools {
 
 /**
  * @brief Zaokrągla liczbę bajtów w górę do wielokrotności bloku TAR (512 B).
- * @param bytes Liczba bajtów.
- * @return Liczba bajtów wyrównana do granicy 512 B.
  */
         uint64_t align_to_block(uint64_t bytes) {
             uint64_t rem = bytes % kBlockSize;
@@ -170,8 +156,6 @@ namespace archivetools {
 
 /**
  * @brief Usuwa wiodący prefiks "./" ze ścieżki, jeśli występuje.
- * @param p Ścieżka wejściowa.
- * @return Ścieżka bez początkowego "./".
  */
         std::string strip_dot_slash(const std::string& p) {
             if (p.rfind("./", 0) == 0) {
@@ -182,9 +166,6 @@ namespace archivetools {
 
 /**
  * @brief Odczytuje surowe bajty danych wpisu o zadanym rozmiarze z bieżącej pozycji strumienia.
- * @param in Strumień wejściowy archiwum TAR.
- * @param size Liczba bajtów danych do odczytania.
- * @return Bufor z odczytanymi bajtami.
  */
         std::string read_raw_payload(std::ifstream& in, uint64_t size) {
             if (size > static_cast<uint64_t>(16ULL * 1024ULL * 1024ULL)) {
@@ -210,8 +191,6 @@ namespace archivetools {
 
 /**
  * @brief Parsuje rekordy formatu PAX ("<len> <key>=<value>\n") i aktualizuje nadpisania.
- * @param payload Surowa treść bloku PAX.
- * @param pax Struktura nadpisań dla kolejnego wpisu.
  */
         void parse_pax_records(const std::string& payload, PaxOverrides& pax) {
             std::size_t pos = 0;
@@ -252,8 +231,6 @@ namespace archivetools {
 
 /**
  * @brief Formatuje znacznik czasu Unix (mtime) do postaci @c YYYY-MM-DD HH:MM:SS.
- * @param mtime Znacznik czasu Unix w sekundach.
- * @return Sformatowana data i godzina lub informacja o braku daty / wartości surowej.
  */
         std::string format_mtime_readable(int64_t mtime) {
             if (mtime == 0) {
@@ -267,14 +244,62 @@ namespace archivetools {
             }
 #else
             std::tm* tmp = std::localtime(&t);
-    if (tmp == nullptr) {
-        return "mtime=" + std::to_string(mtime);
-    }
-    tm_buf = *tmp;
+            if (tmp == nullptr) {
+                return "mtime=" + std::to_string(mtime);
+            }
+            tm_buf = *tmp;
 #endif
             std::ostringstream oss;
             oss << std::put_time(&tm_buf, "%Y-%m-%d %H:%M:%S");
             return oss.str();
+        }
+
+/**
+ * @brief Zapisuje dane binarne indeksu do pliku docelowego z użyciem pliku tymczasowego i rename.
+ */
+        void write_index_file_atomic(const fs::path& target_index,
+                                     const std::string& unique_suffix,
+                                     const std::vector<TarIndexEntry>& entries) {
+            fs::path tmp_path = target_index.string() + ".tmp" + unique_suffix;
+
+            errno = 0;
+            std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                const int err = errno;
+                throw std::runtime_error("Nie można utworzyć pliku indeksu: " +
+                                         tmp_path.string() + " [" + std::strerror(err) + "]");
+            }
+
+            out.write(kIndexMagic, sizeof(kIndexMagic));
+            uint64_t count = static_cast<uint64_t>(entries.size());
+            out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+
+            for (const auto& e : entries) {
+                out.write(reinterpret_cast<const char*>(&e.data_offset), sizeof(e.data_offset));
+                out.write(reinterpret_cast<const char*>(&e.size), sizeof(e.size));
+                out.write(reinterpret_cast<const char*>(&e.mtime), sizeof(e.mtime));
+                uint32_t path_len = static_cast<uint32_t>(e.path.size());
+                out.write(reinterpret_cast<const char*>(&path_len), sizeof(path_len));
+                out.write(e.path.data(), static_cast<std::streamsize>(path_len));
+            }
+
+            if (!out) {
+                const int err = errno;
+                out.close();
+                std::error_code ec;
+                fs::remove(tmp_path, ec);
+                throw std::runtime_error("Błąd zapisu pliku indeksu: " +
+                                         tmp_path.string() + " [" + std::strerror(err) + "]");
+            }
+            out.close();
+
+            std::error_code ec;
+            fs::rename(tmp_path, target_index, ec);
+            if (ec) {
+                fs::remove(tmp_path, ec);
+                throw std::runtime_error("Nie można zapisać indeksu docelowego: " +
+                                         target_index.string() + " [" + ec.message() + "]");
+            }
         }
 
     } // namespace
@@ -283,11 +308,55 @@ namespace archivetools {
         return tar_path + ".fidx";
     }
 
-    std::vector<TarIndexEntry> build_and_save_tar_index(const std::string& tar_path,
-                                                        const std::string& index_path) {
+    bool locate_tar_index(const std::string& index_path,
+                          const from_tar_index::AltIndexConfig& alt_cfg,
+                          std::string& out_path) {
+        const fs::path local_p(index_path);
+        const fs::path parent_dir = local_p.parent_path().empty()
+                                    ? fs::path(".")
+                                    : local_p.parent_path();
+
+        std::error_code ec;
+        const bool local_exists = fs::exists(local_p, ec) && fs::is_regular_file(local_p, ec);
+        const bool local_writable = from_tar_index::is_dir_writable(parent_dir);
+
+        const fs::path alt_p = alt_cfg.enabled
+                               ? from_tar_index::make_alt_index_path(local_p, alt_cfg.alt_dir)
+                               : fs::path{};
+        const bool alt_exists = alt_cfg.enabled &&
+                                fs::exists(alt_p, ec) && fs::is_regular_file(alt_p, ec);
+
+        // Gdy katalog obok archiwum nie ma prawa zapisu i włączono tryb awaryjny,
+        // preferuj indeks z katalogu awaryjnego (jeśli istnieje).
+        if (alt_cfg.enabled && !local_writable && alt_exists) {
+            out_path = alt_p.string();
+            return true;
+        }
+
+        if (local_exists) {
+            out_path = local_p.string();
+            return true;
+        }
+
+        if (alt_exists) {
+            out_path = alt_p.string();
+            return true;
+        }
+
+        return false;
+    }
+
+    std::vector<TarIndexEntry> build_and_save_tar_index(
+            const std::string& tar_path,
+            const std::string& index_path,
+            const from_tar_index::AltIndexConfig& alt_cfg,
+            std::string* saved_index_path) {
+        errno = 0;
         std::ifstream in(tar_path, std::ios::binary);
         if (!in) {
-            throw std::runtime_error("Nie można otworzyć archiwum tar: " + tar_path);
+            const int err = errno;
+            throw std::runtime_error("Nie można otworzyć archiwum tar: " +
+                                     tar_path + " [" + std::strerror(err) + "]");
         }
 
         std::vector<TarIndexEntry> entries;
@@ -321,7 +390,6 @@ namespace archivetools {
             uint64_t raw_size = parse_tar_u64(header + 124, 12);
             int64_t raw_mtime = parse_tar_signed_i64(header + 136, 12);
 
-            // GNU tar: długa nazwa pliku w osobnym bloku danych o typie 'L'
             if (typeflag == 'L') {
                 std::string payload = read_raw_payload(in, raw_size);
                 while (!payload.empty() && payload.back() == '\0') {
@@ -332,14 +400,12 @@ namespace archivetools {
                 continue;
             }
 
-            // Nagłówek rozszerzony PAX dla kolejnego wpisu ('x')
             if (typeflag == 'x') {
                 std::string payload = read_raw_payload(in, raw_size);
                 parse_pax_records(payload, pax);
                 continue;
             }
 
-            // Globalny nagłówek PAX ('g') — pomijamy jego blok danych
             if (typeflag == 'g') {
                 uint64_t skip_bytes = align_to_block(raw_size);
                 in.seekg(static_cast<std::streamoff>(skip_bytes), std::ios::cur);
@@ -377,7 +443,6 @@ namespace archivetools {
             }
             uint64_t data_offset = static_cast<uint64_t>(data_pos);
 
-            // '0' oraz '\0' (m.in. starsze archiwa V7) oznaczają zwykły plik
             if ((typeflag == '0' || typeflag == '\0') && !name.empty()) {
                 TarIndexEntry entry;
                 entry.path = std::move(name);
@@ -394,59 +459,72 @@ namespace archivetools {
             }
         }
 
-        std::string tmp_path = index_path + ".tmp";
-        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            throw std::runtime_error("Nie można utworzyć pliku indeksu: " + tmp_path);
-        }
+        const fs::path target_local(index_path);
+        try {
+            write_index_file_atomic(target_local, "", entries);
+            if (saved_index_path != nullptr) {
+                *saved_index_path = target_local.string();
+            }
+            return entries;
+        } catch (const std::runtime_error& primary_err) {
+            if (!alt_cfg.enabled) {
+                throw std::runtime_error(
+                        std::string(primary_err.what()) +
+                        " [użyj --altd lub --altd=<katalog>, aby zapisać indeks w katalogu awaryjnym]");
+            }
 
-        out.write(kIndexMagic, sizeof(kIndexMagic));
-        uint64_t count = static_cast<uint64_t>(entries.size());
-        out.write(reinterpret_cast<const char*>(&count), sizeof(count));
-
-        for (const auto& e : entries) {
-            out.write(reinterpret_cast<const char*>(&e.data_offset), sizeof(e.data_offset));
-            out.write(reinterpret_cast<const char*>(&e.size), sizeof(e.size));
-            out.write(reinterpret_cast<const char*>(&e.mtime), sizeof(e.mtime));
-            uint32_t path_len = static_cast<uint32_t>(e.path.size());
-            out.write(reinterpret_cast<const char*>(&path_len), sizeof(path_len));
-            out.write(e.path.data(), static_cast<std::streamsize>(path_len));
-        }
-
-        if (!out) {
+            const fs::path alt_dir = alt_cfg.alt_dir.empty() ? fs::path("/tmp") : alt_cfg.alt_dir;
             std::error_code ec;
-            fs::remove(tmp_path, ec);
-            throw std::runtime_error("Błąd zapisu pliku indeksu: " + tmp_path);
-        }
-        out.close();
+            fs::create_directories(alt_dir, ec);
+            if (!from_tar_index::is_dir_writable(alt_dir)) {
+                throw std::runtime_error(
+                        std::string(primary_err.what()) +
+                        "; nie można użyć katalogu awaryjnego '" + alt_dir.string() +
+                        "' (brak katalogu lub prawa zapisu)");
+            }
 
-        std::error_code ec;
-        fs::rename(tmp_path, index_path, ec);
-        if (ec) {
-            fs::remove(tmp_path, ec);
-            throw std::runtime_error("Nie można zapisać indeksu docelowego: " + index_path);
-        }
+            const fs::path alt_target = from_tar_index::make_alt_index_path(target_local, alt_dir);
+#if defined(__unix__) || defined(__APPLE__)
+            const std::string suffix = "." + std::to_string(::getpid());
+#else
+            const std::string suffix = ".alt";
+#endif
+            std::cerr << "Uwaga: " << primary_err.what()
+                      << " -> zapisuję indeks awaryjnie w: " << alt_target << "\n";
 
-        return entries;
+            write_index_file_atomic(alt_target, suffix, entries);
+            if (saved_index_path != nullptr) {
+                *saved_index_path = alt_target.string();
+            }
+            return entries;
+        }
     }
 
-    std::vector<TarIndexEntry> load_tar_index(const std::string& index_path) {
-        std::ifstream in(index_path, std::ios::binary);
+    std::vector<TarIndexEntry> load_tar_index(
+            const std::string& index_path,
+            const from_tar_index::AltIndexConfig& alt_cfg) {
+        std::string resolved_path = index_path;
+        locate_tar_index(index_path, alt_cfg, resolved_path);
+
+        errno = 0;
+        std::ifstream in(resolved_path, std::ios::binary);
         if (!in) {
-            throw std::runtime_error("Nie można otworzyć pliku indeksu: " + index_path);
+            const int err = errno;
+            throw std::runtime_error("Nie można otworzyć pliku indeksu: " +
+                                     resolved_path + " [" + std::strerror(err) + "]");
         }
 
         char magic[sizeof(kIndexMagic)];
         in.read(magic, sizeof(magic));
         if (in.gcount() != static_cast<std::streamsize>(sizeof(magic)) ||
             std::string(magic, sizeof(magic)) != std::string(kIndexMagic, sizeof(kIndexMagic))) {
-            throw std::runtime_error("Niepoprawny lub przestarzały nagłówek pliku indeksu: " + index_path);
+            throw std::runtime_error("Niepoprawny lub przestarzały nagłówek pliku indeksu: " + resolved_path);
         }
 
         uint64_t count = 0;
         in.read(reinterpret_cast<char*>(&count), sizeof(count));
         if (!in) {
-            throw std::runtime_error("Uszkodzony plik indeksu (brak liczby wpisów): " + index_path);
+            throw std::runtime_error("Uszkodzony plik indeksu (brak liczby wpisów): " + resolved_path);
         }
 
         std::vector<TarIndexEntry> entries;
@@ -460,13 +538,13 @@ namespace archivetools {
             in.read(reinterpret_cast<char*>(&e.mtime), sizeof(e.mtime));
             in.read(reinterpret_cast<char*>(&path_len), sizeof(path_len));
             if (!in) {
-                throw std::runtime_error("Uszkodzony wpis w pliku indeksu: " + index_path);
+                throw std::runtime_error("Uszkodzony wpis w pliku indeksu: " + resolved_path);
             }
             e.path.resize(path_len);
             if (path_len > 0) {
                 in.read(e.path.data(), static_cast<std::streamsize>(path_len));
                 if (!in) {
-                    throw std::runtime_error("Uszkodzona ścieżka w pliku indeksu: " + index_path);
+                    throw std::runtime_error("Uszkodzona ścieżka w pliku indeksu: " + resolved_path);
                 }
             }
             entries.push_back(std::move(e));
@@ -525,9 +603,12 @@ namespace archivetools {
     void extract_tar_entry_to_stream(const std::string& tar_path,
                                      const TarIndexEntry& entry,
                                      std::ostream& os) {
+        errno = 0;
         std::ifstream in(tar_path, std::ios::binary);
         if (!in) {
-            throw std::runtime_error("Nie można otworzyć archiwum tar: " + tar_path);
+            const int err = errno;
+            throw std::runtime_error("Nie można otworzyć archiwum tar: " +
+                                     tar_path + " [" + std::strerror(err) + "]");
         }
 
         in.seekg(static_cast<std::streamoff>(entry.data_offset), std::ios::beg);
@@ -571,13 +652,16 @@ namespace archivetools {
             fs::create_directories(target.parent_path(), ec);
             if (ec) {
                 throw std::runtime_error("Nie można utworzyć katalogu docelowego: " +
-                                         target.parent_path().string());
+                                         target.parent_path().string() + " [" + ec.message() + "]");
             }
         }
 
+        errno = 0;
         std::ofstream out(target, std::ios::binary | std::ios::trunc);
         if (!out) {
-            throw std::runtime_error("Nie można utworzyć pliku wyjściowego: " + target.string());
+            const int err = errno;
+            throw std::runtime_error("Nie można utworzyć pliku wyjściowego: " +
+                                     target.string() + " [" + std::strerror(err) + "]");
         }
 
         extract_tar_entry_to_stream(tar_path, entry, out);
