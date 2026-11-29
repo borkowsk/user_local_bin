@@ -143,15 +143,15 @@ int main(int argc, char* argv[])
             if (!physical_file.empty() && fs::exists(physical_file) && fs::file_size(physical_file) > 0) {
                 std::string cmd;
                 if (hash_type == "tlsh") {
-                    cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " + error_log_path.string() + " | sed 's/[[:space:]].*//'";
+                    cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
                 } else if (hash_type == "ssdeep") {
-                    cmd = "ssdeep -cb " + shell_quote(physical_file.string()) + " 2> " + error_log_path.string() + " | sed '1d'";
+                    cmd = "ssdeep -cbs " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed '1d'";
                 } else if (hash_type == "file") {
-                    cmd = "file " + shell_quote(physical_file.string()) + " 2> " + error_log_path.string();
+                    cmd = "file " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string());
                 } else if (hash_type == "md5" || hash_type == "sha256") {
                     // standardowe narzędzia coreutils zwracają: <hash>  <nazwa_pliku>
                     // Używamy sed, aby odciąć wszystko od pierwszej spacji i zostawić sam hash.
-                    cmd = hash_type + "sum " + shell_quote(physical_file.string()) + " 2> " + error_log_path.string() + " | sed 's/[[:space:]].*//'";
+                    cmd = hash_type + "sum " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
                 }
 
                 errno=0;
