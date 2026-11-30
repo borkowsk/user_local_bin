@@ -79,7 +79,7 @@ bool open_hash_output_with_fallback(const fs::path& preferred_path,
 }
 
 term_colors COLOR{true}; ///< Klasa udostępniająca kolory, jeśli terminal to umożliwia.
-unsigned TIME_LIMIT=20;
+unsigned TIME_LIMIT=60;
 std::string IGNORED=" ARJ TAR RAR ZIP 7Z GZ TGZ "; ///< Typy, dla których nie robi się hashy (archiwa).
 
 int main(int argc, char* argv[])
