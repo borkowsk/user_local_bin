@@ -358,6 +358,7 @@ void print_usage(const char* prog) {
 } // namespace
 
 term_colors COLOR(true);
+unsigned TIME_LIMIT=60;
 
 int main(int argc, char* argv[]) {
     if (argc < 4) {
