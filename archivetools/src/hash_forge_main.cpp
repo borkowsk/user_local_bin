@@ -17,13 +17,12 @@
 namespace fs = std::filesystem;
 
 //bool verbose=true;
-
 /// Deklaracja funkcji ekstrakcyjnej z archiwów.
 fs::path prepare_file_for_hashing(const std::string& entry_path_str,
                                   const fs::path& base_dir,
-                                  const fs::path& target_dir);
-
-
+                                  const fs::path& target_dir,
+                                  long& elapsed_time
+);
 
 /// Wyświetla informacje o użyciu programu.
 void print_help(const char* prog_name,const char* version=nullptr)
@@ -33,18 +32,118 @@ void print_help(const char* prog_name,const char* version=nullptr)
         std::cout<<"Wersja:"<<version<<std::endl;
     }
     std::cout << "Użycie:\n\t" << prog_name
-              << " <plik_indeksu.tsv> <tlsh|ssdeep|md5|sha256|file> <katalog_bazowy_archiwów>\n";
+              << " <plik_indeksu.tsv> <tlsh|ssdeep|md5|sha256|file> <katalog_bazowy_archiwów> [LIMIT CZASU] [SKIP]\nGdzie\n";
+    std::cout << "LIMIT CZASU  —  maksymalny czas w sekundach na rozpakowanie 100MB\n";
+    std::cout << "SKIP — numer wiersza lub ścieżka w pliku indeksu, od którego należy podjąć przerwaną pracę."<<std::endl;
 }
+
+namespace {
+
+    bool is_non_negative_integer(const std::string& s) {
+        if (s.empty()) {
+            return false;
+        }
+        for (unsigned char c : s) {
+            if (!std::isdigit(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool extract_tsv_path(const std::string& line, std::string& out_path) {
+        std::istringstream ss(line);
+        std::string size, date, type;
+        return std::getline(ss, size, '\t') &&
+               std::getline(ss, date, '\t') &&
+               std::getline(ss, type, '\t') &&
+               std::getline(ss, out_path, '\t');
+    }
+
+} // namespace
+
+/**
+ * @brief Przesuwa strumień wejściowy `in` (listę wejściową TSV) do wskazanej pozycji
+ *        (numeru rekordu po nagłówku) lub do wiersza o wskazanej ścieżce (4. kolumna).
+ *
+ * Strumień `in` służy wyłącznie do odczytu.
+ *
+ * @param in Strumień wejściowy TSV (po odczytaniu linii nagłówka).
+ * @param skip_target Numer pozycji (0-based) lub dokładna ścieżka z 4. kolumny.
+ * @return Liczba pominiętych wierszy danych (0, jeśli nic nie pominięto lub nie znaleziono).
+ */
+std::size_t skip_input(std::istream& in, const std::string& skip_target) {
+    if (skip_target.empty() || !in) {
+        return 0;
+    }
+
+    const bool numeric_mode = is_non_negative_integer(skip_target);
+    std::size_t target_index = 0;
+
+    if (numeric_mode) {
+        char* end_ptr = nullptr;
+        unsigned long long parsed = std::strtoull(skip_target.c_str(), &end_ptr, 10);
+        if (end_ptr == skip_target.c_str() || *end_ptr != '\0') {
+            return 0;
+        }
+        target_index = static_cast<std::size_t>(parsed);
+    }
+
+    std::size_t skipped = 0;
+    while (true) {
+        std::streampos line_pos = in.tellg();
+        if (line_pos < 0) {
+            return 0;
+        }
+
+        std::string line;
+        if (!std::getline(in, line)) {
+            break;
+        }
+
+        if (line.empty()) {
+            continue;
+        }
+
+        bool matched = false;
+        if (numeric_mode) {
+            matched = (skipped == target_index);
+        } else {
+            std::string path;
+            matched = (extract_tsv_path(line, path) && path == skip_target);
+        }
+
+        if (matched) {
+            in.clear();
+            //if (!in.seekg(line_pos)) { return 0; } //??? To przywraca ścieżkę która juz była obrobiona.
+            return skipped;
+        }
+
+        ++skipped;
+    }
+
+    std::cerr <<COLOR.WR<< "Ostrzeżenie: nie znaleziono '" << skip_target
+              << "' na wejściu TSV."<<COLOR.NR<<std::endl;
+    return 0;
+}
+
+//std::cerr <<COLOR.WR<< "Ostrzeżenie: nie znaleziono '" << skip_target<< "' na wejściu TSV."<<COLOR.NR<<std::endl;
 
 /**
  * @brief Próbuje otworzyć docelowy plik wyników haszowania; w razie błędu
  * wypisuje ostrzeżenie i otwiera plik o tej samej nazwie w katalogu /tmp.
  */
 bool open_hash_output_with_fallback(const fs::path& preferred_path,
+                                    bool append,
                                     std::ofstream& out,
-                                    fs::path& actual_path) {
+                                    fs::path& actual_path)
+{
     errno = 0;
-    out.open(preferred_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    if(!append)
+        out.open(preferred_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    else
+        out.open(preferred_path, std::ios::binary | std::ios::out | std::ios::app);
+
     if (out.is_open()) {
         actual_path = preferred_path;
         return true;
@@ -55,31 +154,36 @@ bool open_hash_output_with_fallback(const fs::path& preferred_path,
 
     std::cerr <<COLOR.WR << "Ostrzeżenie: nie można otworzyć pliku wynikowego '"
               <<COLOR._2 << preferred_path.string()
-              <<COLOR.WR << "' [" << std::strerror(first_err)
-              << "]. Próbuję otworzyć w "
-              <<COLOR._2 << "/tmp: '" << fallback_path.string()
+              <<COLOR.WR << "' [" <<COLOR._1<< std::strerror(first_err)
+              <<COLOR.WR << "]. Próbuję otworzyć w katalogu awaryjnym: '"
+              <<COLOR._2 << fallback_path.string() <<COLOR.WR<<"'"
               <<COLOR.NR << std::endl;
 
     errno = 0;
-    out.open(fallback_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    if(!append)
+        out.open(fallback_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    else
+        out.open(fallback_path, std::ios::binary | std::ios::out | std::ios::app);
+
     if (!out.is_open()) {
         const int second_err = errno;
         std::cerr <<COLOR.ER << "Błąd: nie można otworzyć pliku wynikowego również w /tmp: '"
                   <<COLOR._2 << fallback_path.string()
-                  <<COLOR.ER << "' [" << std::strerror(second_err)
+                  <<COLOR.ER << "' [" <<COLOR._1<< std::strerror(second_err)<<COLOR.ER<<"]"
                   <<COLOR.NR << std::endl;
         return false;
     }
 
     actual_path = fallback_path;
     std::cerr <<COLOR.WR << "Informacja: wyniki będą zapisywane do '"
-              <<COLOR._2 << actual_path.string()
+              <<COLOR._2 << actual_path.string() <<COLOR.WR<< "'"
               <<COLOR.NR <<std::endl;
     return true;
 }
 
+
 term_colors COLOR{true}; ///< Klasa udostępniająca kolory, jeśli terminal to umożliwia.
-unsigned TIME_LIMIT=20;
+unsigned TIME_LIMIT=20; ///< Podstawowy limit czasu wykonania pojedynczej ekstrakcji z pliku archiwum.
 std::string IGNORED=" ARJ TAR RAR ZIP 7Z GZ TGZ "; ///< Typy, dla których nie robi się hashy (archiwa).
 
 int main(int argc, char* argv[])
@@ -94,6 +198,8 @@ int main(int argc, char* argv[])
     fs::path index_tsv_path = argv[1];
     std::string hash_type = argv[2];
     fs::path base_dir = argv[3]; // Jawnie wskazany katalog bazowy skanowanych danych
+    TIME_LIMIT=(argc>4?atol(argv[4]):4); //Domyślny czas to 4s na wypakowanie 100MB - raczej spory.
+    std::string SKIP=(argc>5?argv[5]:"");
 
     if (hash_type != "tlsh"
        && hash_type != "ssdeep"
@@ -101,14 +207,19 @@ int main(int argc, char* argv[])
        && hash_type != "md5"
        && hash_type != "file" ) {
         std::cerr <<COLOR.ER<< "Błąd: Nieznany rodzaj skrótu. Wybierz 'tlsh','ssdeep','sha256','md5' lub 'file'."<<COLOR.NR<<std::endl;
-        return 1;
+        return 2;
     }
 
     // Walidacja dostępności zewnętrznego narzędzia CLI
     if (!is_tool_available((hash_type!="md5"?hash_type:hash_type+"sum"))) {
         std::cerr <<COLOR.ER<< "Błąd krytyczny: Narzędzie '" << hash_type << "' nie zostało znalezione w systemie (PATH)!\n";
         std::cerr <<COLOR.WR<< "Upewnij się, że jest zainstalowane i dostępne w zmiennych środowiskowych."<<COLOR.NR<<std::endl;
-        return 1;
+        return 2;
+    }
+
+    if( TIME_LIMIT==0 ) {
+        std::cerr <<COLOR.ER<< "Błąd krytyczny: TIME LIMIT musi być większy od zera!"<<COLOR.NR<<std::endl;
+        return 4;
     }
 
     if (!fs::exists(index_tsv_path)) {
@@ -118,7 +229,27 @@ int main(int argc, char* argv[])
 
     if (!fs::exists(base_dir) || !fs::is_directory(base_dir)) {
         std::cerr <<COLOR.ER<< "Błąd: Podany katalog bazowy nie istnieje lub nie jest katalogiem: " << base_dir <<COLOR.NR<<std::endl;
-        return 1;
+        return 3;
+    }
+
+    // Otwarcie pliku wejściowego
+    std::ifstream in(index_tsv_path);
+    std::string line;
+
+    // Pomijamy nagłówek TSV
+    std::getline(in, line);
+
+    // Ewentualnie pomijamy część pozycji indeksu, jako już wcześniej zrobione.
+    bool out_append=false;  // Jeśli pomijamy, to otwieramy plik OUT w trybie APPEND!
+    size_t skipped_lines=0; // Ile linii wejścia zostało pominiętych.
+    if(!SKIP.empty()) //Czy w string-u SKIP jest informacja, od jakiej ścieżki, lub jakiej pozycji należy podjąć pracę?
+    {
+        skipped_lines=skip_input(in, SKIP);
+        if(skipped_lines==0){
+            std::cerr<<COLOR.ER<<"Nie udało się przesunąć wejścia. Przerywam!"<<COLOR.NR<<std::endl;
+            return -5;
+        }
+        out_append=true;
     }
 
     // Tworzenie nazwy pliku wynikowego (np. "indeks.tsv" -na> "indeks.tlsh" / "indeks.ssdeep")
@@ -126,10 +257,12 @@ int main(int argc, char* argv[])
     fs::path output_hash_path = index_tsv_path;
     output_hash_path.replace_extension("." + hash_type);
 
+    // Otwieranie pliku wynikowego z opcją awaryjną, gdy nie można pisać w normalnym katalogu.
     std::ofstream out;
     fs::path actual_output_path;
-    if (!open_hash_output_with_fallback(output_hash_path, out, actual_output_path)) {
-        return 1; // lub rzucenie wyjątku / obsługa błędu zgodnie z resztą funkcji
+    if (!open_hash_output_with_fallback(output_hash_path,out_append,out, actual_output_path)) {
+        std::cerr <<COLOR.ER<< "Błąd krytyczny: Nie można otworzyć pliku wyjściowego!"<<COLOR.NR<<std::endl;
+        return -1; // lub rzucenie wyjątku / obsługa błędu zgodnie z resztą funkcji
     }
 
     // Generowanie unikalnej nazwy pliku błędów dla tej konkretnej instancji programu
@@ -140,17 +273,13 @@ int main(int argc, char* argv[])
     //fs::path temp_dir = fs::current_path() / "tmp_hashed";
     fs::create_directories(temp_dir);
 
-    std::ifstream in(index_tsv_path);
-    std::string line;
-
-    // Pomijamy nagłówek TSV
-    std::getline(in, line);
 
     std::cout <<COLOR._1<< "Generowanie skrótów/opisów typu " << hash_type << " na podstawie: " << index_tsv_path <<COLOR.NR<<std::endl;
     std::cout <<COLOR._3<< "Katalog bazowy danych: "<<COLOR._2<< base_dir  <<COLOR.NR<<std::endl;
     std::uintmax_t processed_count = 0;
 
-    unsigned file_count=0;
+    long     last_extraction_time=0; //Czas ostatniej ekstrakcji pliku z archiwum w sekundach. Zero jeśli krócej.
+    unsigned file_count=skipped_lines; //Jeśli nic nie "skipnelismy" to `skipped_lines == 0`.
     while (std::getline(in, line)) {
         if (line.empty()) continue;
 
@@ -181,7 +310,7 @@ int main(int argc, char* argv[])
             }
 
             // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
-            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
+            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir , last_extraction_time); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
             //if(verbose) std::cout<<path<<" -> "<<physical_file<<std::endl;
 
             if (!physical_file.empty()
@@ -189,6 +318,7 @@ int main(int argc, char* argv[])
             && fs::file_size(physical_file) > 0
             )
             {
+                // PRZYGOTOWANIE KOMENDY DLA popen
                 std::string cmd;
                 if (hash_type == "tlsh") {
                     cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
@@ -202,6 +332,7 @@ int main(int argc, char* argv[])
                     cmd = hash_type + "sum " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
                 }
 
+                /// WŁAŚCIWE WYKONANIE popen I ZAPIS DO PLIKU WYJŚCIOWEGO
                 errno=0;
                 FILE* pipe = popen(cmd.c_str(), "r");
                 if (errno==0 && pipe)
@@ -214,8 +345,11 @@ int main(int argc, char* argv[])
                     }
                     pclose(pipe);
 
+                    // ZAPIS TEGO CO WYPRODUKOWAŁO popen
                     if (!hash_output.empty()) {
-                        out <<'"'<< path << "\"," << hash_output;
+                        bool properly_ends=hash_output.back() == '\n';
+                        out <<'"'<< path << "\"," << hash_output <<(properly_ends?"":"\n");
+                        out.flush();
                     }
 
                     when_pipe_errors_logged(error_log_path.string(),path,hash_type);
@@ -226,11 +360,13 @@ int main(int argc, char* argv[])
                              <<COLOR._2<<cmd<<COLOR.WR<<"'"<<COLOR.NR<<std::endl;
                     perror("popen");
                 }
-            }
+            } else {
+                std::cerr<<COLOR.ER<<"Plik "<<COLOR._2<<path
+                         <<COLOR.ER<<" jest zerowy albo nie udało się go wypakować."<<COLOR.NR<<std::endl;}
 
             file_count++;
 
-            if (file_count<100 || file_count % 10 == 0)
+            if (file_count<100 || last_extraction_time>0 || file_count % 10 == 0)
             {
                 std::cout <<COLOR.NR<< "\rOpracowano plików: "<<COLOR._1<< file_count <<COLOR.NR<<"...  "<< std::flush;
             }

@@ -50,7 +50,8 @@ bool err_contains_password_prompt(const std::string& err_file)
 /// , katalog bazowy archiwów oraz katalog docelowy.
 fs::path prepare_file_for_hashing(const std::string& entry_path_str,
                                   const fs::path& base_dir,
-                                  const fs::path& target_dir
+                                  const fs::path& target_dir,
+                                  long& elapsed_time
                                   )
 {
     size_t separator_pos = entry_path_str.find("//");
@@ -118,23 +119,34 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     } else if (ext == ".7z" || ext == ".7Z") {
         cmd = "7z e -so " +    shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
     }
+    // gzip -dc <archiwum> > output  --- wypakowywanie zawartości pliku gz
     bool fail=false;
     if (!cmd.empty()) {
-        //std::cout<<cmd<<std::endl;
-        //std::system(cmd.c_str());
-        auto ret_code=system_with_guard(cmd,TIME_LIMIT, error_log_path, err_contains_password_prompt, "Hashforge");
-        if(ret_code < 0) { std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'" << COLOR.NR << std::endl; fail=true;}
-        when_pipe_errors_logged(error_log_path.string(),entry_path_str,ext.c_str()+1); //To nie odróżnia ostrzeń od błędów więc się nie da...
+        constexpr uintmax_t HundredMB=100*1024*1024;
+        auto arch_len=fs::file_size(full_archive_path);
+        auto WAIT_TIME=arch_len/HundredMB+1;
+        WAIT_TIME*=TIME_LIMIT;
+
+        auto ret_code=system_with_guard(cmd,WAIT_TIME,elapsed_time, error_log_path, err_contains_password_prompt, "Hashforge");
+        if(ret_code < 0) {
+            std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'" << COLOR.NR << std::endl; fail=true;
+        }
+        if(elapsed_time>10){
+            std::cerr<< COLOR.WR << "Podejrzanie długie wypakowywanie." << COLOR._2 << entry_path_str << COLOR.NR <<std::endl;
+        }
+        when_pipe_errors_logged(error_log_path.string(),entry_path_str,ext.c_str()+1); //To nie odróżnia ostrzeżeń od błędów, więc się nie da...
         std::error_code ec;
         fs::remove(error_log_path, ec);
         if(ec)
         {
-            std::cerr<<COLOR.ER<<"fs::remove "<<COLOR._2<<error_log_path.string()<<COLOR.ER<<" zwróciło kod błędu '"<<COLOR._2<<ec<<COLOR.ER<<"'"<<COLOR.NR<<std::endl;
+            std::cerr<<COLOR.ER<<"fs::remove "<<COLOR._2<<error_log_path.string()
+                     <<COLOR.ER<<" zwróciło kod błędu '"<<COLOR._2<<ec<<COLOR.ER<<"'"<<COLOR.NR<<std::endl;
         }
     }
     else
     {
-        std::cerr<<COLOR.ER<<"Nie mogę stworzyć polecenia wypakowującego dla '"<<COLOR._2<<entry_path_str<<COLOR.ER<<"'"<<std::endl;
+        std::cerr<<COLOR.ER<<"Nie mogę stworzyć polecenia wypakowującego dla '"
+                 <<COLOR._2<<entry_path_str<<COLOR.ER<<"'"<<std::endl;
     }
 
     return !fail?dest_path:"";

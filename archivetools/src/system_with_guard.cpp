@@ -14,7 +14,8 @@
 namespace fs = std::filesystem;
 
 int system_with_guard(const std::string& cmd,  ///< Komenda do wykonania
-                      int timeout_seconds,     ///< Maksymalny czas wykonania
+                      long timeout_seconds,    ///< Maksymalny czas wykonania
+                      long& real_in_sec,       ///< Ile faktycznie trwało wykonanie?
                       const std::string& guard_file_name, ///< Nazwa pliku przeznaczonego do testowania.
                       bool (*guard_fun)(const std::string& err_file), ///< Funkcja testująca plik.
                       const std::string& master_name="" ///< Identyfikacja procesu nadrzędnego.
@@ -37,10 +38,11 @@ int system_with_guard(const std::string& cmd,  ///< Komenda do wykonania
     }
 
     // CZĘŚĆ WYKONYWANA W PROCESIE MACIERZYSTYM.
+    bool first_time=true;
     auto start = std::chrono::steady_clock::now();
     int status = 0;
     bool killed = false;
-
+    unsigned steps=0;
     while (true) {
         pid_t r = ::waitpid(pid, &status, WNOHANG);
         if (r == pid) {
@@ -55,24 +57,36 @@ int system_with_guard(const std::string& cmd,  ///< Komenda do wykonania
             ::waitpid(pid, &status, 0);
             killed = true;
             std::cerr << master_name<<(!master_name.empty()?": ":"")
-                      <<"Przerwano pod-proces – wykryto pytanie o hasło."<<std::endl;
+                      <<"Przerwano pod-proces – wykryto wiszące pytanie."<<std::endl;
             break;
         }
 
         auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
                 std::chrono::steady_clock::now() - start).count();
 
+        real_in_sec=elapsed;
+
+        // Wyświetlanie "ruchomego" ostrzeżenia
+        if(real_in_sec>5 && steps%10==0 ){
+            if(first_time) {
+                std::cerr<<std::endl;
+                first_time=false;
+            }
+            std::cerr<<"\rCzekanie na pod-proces: "<<elapsed<<"s ... ";
+        }
+
         if (elapsed >= timeout_seconds) {
             ::kill(-pid, SIGKILL);
             ::waitpid(pid, &status, 0);
             killed = true;
             std::cerr <<master_name<<(!master_name.empty()?": ":"")
-                      <<"Przerwano zawieszony pod-proces po "
-                      << timeout_seconds << "s (być może pytanie o hasło)."<<std::endl;
+                      <<"Przerwano pod-proces po "
+                      << timeout_seconds << "s."<<std::endl;
             break;
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        steps++;
     }
 
     return killed ? -2 : status;
