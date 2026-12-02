@@ -132,7 +132,7 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
             std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'" << COLOR.NR << std::endl; fail=true;
         }
         if(elapsed_time>10){
-            std::cerr<< COLOR.WR << "Podejrzanie długie wypakowywanie." << COLOR._2 << entry_path_str << COLOR.NR <<std::endl;
+            std::cerr<< COLOR.WR << "Podejrzanie długie wypakowywanie: '" << COLOR._2 << entry_path_str <<COLOR.WR<<"'"<< COLOR.NR <<std::endl;
         }
         when_pipe_errors_logged(error_log_path.string(),entry_path_str,ext.c_str()+1); //To nie odróżnia ostrzeżeń od błędów, więc się nie da...
         std::error_code ec;
