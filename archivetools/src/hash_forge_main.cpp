@@ -301,9 +301,9 @@ int main(int argc, char* argv[])
                 &&  IGNORED.find(" "+type+" ") != std::string::npos
             )
             {
-                std::cerr<<COLOR.WR<<"Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file "
+                std::cerr<<COLOR.WR<<"Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
                          <<COLOR._1<<"'"<<COLOR._2<<path<<COLOR._1<<"'"
-                         <<COLOR.WR<<" ze względu na typ " //" because of type "
+                         <<COLOR.WR<<" ze względu na typ " //-> " "<<"because of type"<<" "
                          <<COLOR._1<<"'"<<COLOR._3<<type<<COLOR._1<<"'"<<std::flush;
                 std::cerr<<COLOR.NR<<std::endl;
                 continue;
