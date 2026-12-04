@@ -110,7 +110,8 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     if (filename_lower.find(".tar.gz") != std::string::npos || filename_lower.find(".tgz") != std::string::npos || filename_lower.find(".TGZ") != std::string::npos )
     {
         //cmd = "tar -O -xzf " + shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-        cmd = "fromtar --altd=" + shell_quote(full_archive_path.string()) + ".archs/ " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+        //cmd = "fromtar --altd=" + shell_quote(full_archive_path.string()) + ".archs/ " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+        cmd = "fromtar --altd " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
     } else if (ext == ".tar" || ext == ".TAR" || ext == ".TaR" || ext == ".Tar") {
         //cmd = "tar -O -xf " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
         cmd = "fromtar --altd " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());

@@ -782,7 +782,9 @@ namespace archivetools {
     const TarIndexEntry* find_tar_entry(const std::vector<TarIndexEntry>& entries,
                                         const std::string& requested_path) {
         for (const auto& e : entries) {
-            if (e.path == requested_path) {
+            if (e.path == requested_path
+            ||  e.path == requested_path.substr(1)
+            ) {
                 return &e;
             }
         }
