@@ -23,7 +23,7 @@ The tools in [`archivetools/`](archivetools/) are built with CMake:
 - `dupminer` — finds duplicate files using a hash table.
 - `pl_probe` — detects Polish text encodings and converts data to UTF-8.
 - `zip_raw_names` — displays raw ZIP Central Directory filenames for encoding analysis.
-- `fromtar` — indexes TAR archives and extracts individual files without unpacking the whole archive.
+- `fromtar` — indexes TAR/TGZ archives and extracts individual files unpacking the whole archive one time only.
 
 For detailed C++ tool documentation, see [`archivetools/README.txt`](archivetools/README.txt).
 
