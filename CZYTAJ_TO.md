@@ -23,7 +23,7 @@ Narzędzia z katalogu [`archivetools/`](archivetools/) są budowane za pomocą C
 - `dupminer` — wyszukuje zduplikowane pliki przy użyciu tabeli skrótów.
 - `pl_probe` — wykrywa polskie kodowania tekstu i konwertuje dane do UTF-8.
 - `zip_raw_names` — wyświetla surowe nazwy plików z Central Directory archiwum ZIP na potrzeby analizy kodowania.
-- `fromtar` — indeksuje archiwa TAR i wypakowuje pojedyncze pliki bez rozpakowywania całego archiwum.
+- `fromtar` — indeksuje i rozpakowuje archiwa TAR oraz TGZ. Wypakowuje pojedyncze pliki rozpakowując całe archiwum *.tgz tylko raz, a pliki tar skanując tylko przy tworzeniu indeksu.
 
 Szczegółową dokumentację narzędzi C++ znajdziesz w [`archivetools/README.txt`](archivetools/README.txt).
 
