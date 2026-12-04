@@ -1,3 +1,7 @@
+#Plik konfiguracji `cmake` dla narzędzi C++ do operacji na archiwach plików. 
+#`cmake` configuration file for C++ tools for file archive operations.
+#Konfiguracijny fajl `cmake` za C++ alaty za operacije na arhivah fajlov.
+
 cmake_minimum_required(VERSION 3.12)
 project(ArchiveIndexer CXX)
 
@@ -62,6 +66,9 @@ add_executable(fromtar
 )
 
 # Kopiowanie skompilowanych plików do katalogu archivetools/ (tam, gdzie leży CMakeLists.txt)
+# Copying compiled files to the archivetools/ directory (where CMakeLists.txt is located)
+# Kopirovanje skompilovanyh fajlov do kataloga archivetools/ (tam, kȯde leži CMakeLists.txt)
+
 add_custom_command(TARGET aindexer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:aindexer> "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Kopiowanie 'aindexer' do ${CMAKE_CURRENT_SOURCE_DIR}"
