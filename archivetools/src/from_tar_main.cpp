@@ -1,11 +1,14 @@
 /**
  * @file from_tar_main.cpp
- * @brief Program CLI budujący indeks TAR, wypisujący go tekstowo lub wydobywający plik przez seek.
+ * @brief Program CLI budujący indeks TAR i TAR.GZ, wypisujący go tekstowo lub wydobywający plik przez seek.
+ * @details Dla plików gzipowanych najpierw wydobywany jest tar. Przy braku miejsca lub praw zapisu do katalogu tymczasowego.
  * Created by borkowsk on 28.11.26.
- * @authors GEMINI and W. Borkowski
+ * @authors GEMINI AI and W. Borkowski
+ * @date 2026-12-04 (last modifications)
  */
 
 #include "from_tar.hpp"
+#include "term_colors.h"
 
 #include <iostream>
 #include <string>
@@ -19,15 +22,17 @@ namespace {
  */
     void print_usage(const char* prog_name) {
         std::cerr << "Użycie:\n"
-                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar>                      "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar|.tar.gz|.tgz>                      "
                   << "(buduje lub przebudowuje indeks)\n"
-                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar> --list|-l            "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar|.tar.gz|.tgz> --list|-l            "
                   << "(wypisuje zawartość indeksu w postaci tekstowej)\n"
-                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar> <plik> [katalog|--stdout] "
+                  << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar|.tar.gz|.tgz> <plik> [katalog|--stdout] "
                   << "(wydobywa plik z użyciem indeksu)\n";
     }
 
 } // namespace
+
+term_colors COLOR{true};
 
 /**
  * @brief Punkt wejścia programu @c fromtar.
@@ -64,26 +69,30 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    const std::string& tar_path = pos_args[0];
+    const std::string& input_archive_path = pos_args[0];
     const std::string second_arg = (pos_args.size() >= 2) ? pos_args[1] : "";
     const std::string third_arg = (pos_args.size() >= 3) ? pos_args[2] : "";
 
-    const std::string index_path = archivetools::default_tar_index_path(tar_path);
     const bool rebuild_only = (pos_args.size() == 1);
     const bool list_index = (pos_args.size() >= 2 && (second_arg == "--list" || second_arg == "-l"));
 
     try {
+        const std::string effective_tar_path =
+                archivetools::prepare_tar_archive(input_archive_path, alt_cfg);
+        const std::string index_path = archivetools::default_tar_index_path(effective_tar_path);
+
         std::vector<archivetools::TarIndexEntry> entries;
         std::string existing_index;
         bool has_index = archivetools::locate_tar_index(index_path, alt_cfg, existing_index);
 
         if (rebuild_only || !has_index) {
             std::string saved_path;
-            std::cerr << "Buduję indeks dla: " << tar_path << "\n";
-            entries = archivetools::build_and_save_tar_index(tar_path, index_path, alt_cfg, &saved_path);
+            std::cerr <<COLOR.WR<< "Buduję indeks dla: " <<COLOR._2<< effective_tar_path <<COLOR.NR<<std::endl;
+            entries = archivetools::build_and_save_tar_index(
+                    effective_tar_path, index_path, alt_cfg, &saved_path);
             if (rebuild_only) {
-                std::cerr << "Zindeksowano wpisów: " << entries.size()
-                          << " -> " << saved_path << "\n";
+                std::cerr <<COLOR.WR<< "Zindeksowano wpisów: " <<COLOR._1<< entries.size()
+                          <<COLOR.WR<< " -> " <<COLOR._2<< saved_path <<COLOR.NR<<std::endl;
                 return 0;
             }
         } else {
@@ -99,22 +108,23 @@ int main(int argc, char* argv[]) {
         const archivetools::TarIndexEntry* found =
                 archivetools::find_tar_entry(entries, second_arg);
         if (!found) {
-            std::cerr << "Błąd: Nie znaleziono pliku '" << second_arg
-                      << "' w archiwum '" << tar_path << "'.\n";
+            std::cerr <<COLOR.ER<< "Błąd: Nie znaleziono pliku '" <<COLOR._1<< second_arg
+                      <<COLOR.ER<< "' w archiwum '" <<COLOR._2<< input_archive_path <<COLOR.NR<<std::endl;
             return 2;
         }
 
         if (third_arg == "--stdout") {
-            archivetools::extract_tar_entry_to_stream(tar_path, *found, std::cout);
+            archivetools::extract_tar_entry_to_stream(effective_tar_path, *found, std::cout);
             std::cout.flush();
         } else {
-            archivetools::extract_tar_entry_to_file(tar_path, *found, third_arg);
+            archivetools::extract_tar_entry_to_file(effective_tar_path, *found, third_arg);
         }
 
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr << "Błąd: " << ex.what() << "\n";
+        std::cerr <<COLOR.ER<< "Błąd: " <<COLOR._1<< ex.what() <<COLOR.NR<<std::endl;
         return 1;
     }
 }
+
 

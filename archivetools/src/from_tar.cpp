@@ -2,7 +2,8 @@
  * @file from_tar.cpp
  * @brief Implementacja funkcji budujących, wczytujących, prezentujących i wykorzystujących indeks TAR.
  * Created by borkowsk on 28.11.26.
- * @authors GEMINI and W. Borkowski
+ * @authors GEMINI AI and W. Borkowski
+ * @date 2026-12-04 (last modifications)
  * @details
  * Zaktualizowana implementacja:
  * Wersja obsługująca różne warianty kodowania nagłówków w plikach tar:
@@ -10,13 +11,16 @@
  * - kodowanie binarne GNU base-256 (0x80 dla dodatnich/zerowych oraz 0xFF dla ujemnych wartości mtime i size),
  * - nadpisanie nazwy z rekordu GNU 'L' (././@LongLink) oraz podstawowych atrybutów PAX 'x' (path, size, mtime),
  *   nadal "bajt w bajt", bez przekodowywania znaków,
- * - awaryjny zapis i odczyt indeksu w katalogu alternatywnym (from_tar_index).
+ * - awaryjny zapis i odczyt indeksu w katalogu alternatywnym (from_tar_index),
+ * - rozpakowywanie .tar.gz / .tgz do pliku .tar obok lub w katalogu awaryjnym (przy >= 100 MB wolnego miejsca).
  */
 
 #include "from_tar.hpp"
+#include "term_colors.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -27,6 +31,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <sys/wait.h>
 
 namespace fs = std::filesystem;
 
@@ -41,7 +46,7 @@ namespace archivetools {
         constexpr char kIndexMagic[8] = {'F', 'T', 'I', 'D', 'X', '0', '2', '\0'};
 
 /**
- * @brief Nadpisania metadanych pochodzące z nagłówka PAX ('x') dla kolejnego wpisu.
+ * @brief Nadpisania metadanych pochodzących z nagłówka PAX ('x') dla kolejnego wpisu.
  */
         struct PaxOverrides {
             bool has_path = false;
@@ -51,6 +56,89 @@ namespace archivetools {
             bool has_mtime = false;
             int64_t mtime = 0;
         };
+
+/**
+ * @brief "Esc-ejpuje" pojedynczy argument dla powłoki POSIX w pojedynczych cudzysłowach.
+ */
+        std::string shell_quote(const std::string& s) {
+            std::string out = "'";
+            for (char c : s) {
+                if (c == '\'') {
+                    out += "'\\''";
+                } else {
+                    out.push_back(c);
+                }
+            }
+            out.push_back('\'');
+            return out;
+        }
+
+/**
+ * @brief Dekompresuje plik `.gz` (`gzip -dc`) bezpośrednio do `target_tar`
+ *        z użyciem pliku tymczasowego i `fs::rename`.
+ */
+        void decompress_gz_to_tar_atomic(const fs::path& gz_path,
+                                         const fs::path& target_tar,
+                                         const std::string& unique_suffix) {
+            if (target_tar.has_parent_path()) {
+                std::error_code ec;
+                fs::create_directories(target_tar.parent_path(), ec);
+            }
+
+            const fs::path tmp_tar = target_tar.string() + ".tmp" + unique_suffix;
+            const std::string cmd = "gzip -dc -- " + shell_quote(gz_path.string());
+
+            errno = 0;
+            FILE* pipe = ::popen(cmd.c_str(), "r");
+            if (pipe == nullptr) {
+                const int err = errno;
+                throw std::runtime_error("Nie można uruchomić dekompresji gzip dla '" +
+                                         gz_path.string() + "' [" + std::strerror(err) + "]");
+            }
+
+            errno = 0;
+            std::ofstream out(tmp_tar, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                const int err = errno;
+                ::pclose(pipe);
+                throw std::runtime_error("Nie można utworzyć tymczasowego pliku .tar: '" +
+                                         tmp_tar.string() + "' [" + std::strerror(err) + "]");
+            }
+
+            constexpr std::size_t kBufSize = 65536;
+            char buf[kBufSize];
+            std::size_t nread = 0;
+            while ((nread = std::fread(buf, 1, kBufSize, pipe)) > 0) {
+                out.write(buf, static_cast<std::streamsize>(nread));
+                if (!out) {
+                    const int err = errno;
+                    out.close();
+                    ::pclose(pipe);
+                    std::error_code ec;
+                    fs::remove(tmp_tar, ec);
+                    throw std::runtime_error("Błąd zapisu rozpakowanego .tar: '" +
+                                             tmp_tar.string() + "' [" + std::strerror(err) + "]");
+                }
+            }
+
+            const int ferror_flag = std::ferror(pipe);
+            const int status = ::pclose(pipe);
+            out.close();
+
+            if (ferror_flag != 0 || status != 0) {
+                std::error_code ec;
+                fs::remove(tmp_tar, ec);
+                throw std::runtime_error("Błąd dekompresji gzip archiwum: '" + gz_path.string() + "'");
+            }
+
+            std::error_code ec;
+            fs::rename(tmp_tar, target_tar, ec);
+            if (ec) {
+                fs::remove(tmp_tar, ec);
+                throw std::runtime_error("Nie można przenieść rozpakowanego pliku do '" +
+                                         target_tar.string() + "' [" + ec.message() + "]");
+            }
+        }
 
 /**
  * @brief Sprawdza, czy blok 512 bajtów składa się wyłącznie z zer.
@@ -303,7 +391,101 @@ namespace archivetools {
             }
         }
 
+        std::string pad_header_underscore(const std::string& label, std::size_t width) {
+            if (label.size() >= width) {
+                return label;
+            }
+            return label + std::string(width - label.size(), '_');
+        }
+
     } // namespace
+
+    std::string prepare_tar_archive(const std::string& archive_path,
+                                    const from_tar_index::AltIndexConfig& alt_cfg) {
+        const fs::path src(archive_path);
+        fs::path local_tar;
+        if (!from_tar_index::is_tar_gz_path(src, local_tar)) {
+            return archive_path;
+        }
+
+        const fs::path parent_dir = local_tar.parent_path().empty()
+                                    ? fs::path(".")
+                                    : local_tar.parent_path();
+
+        std::error_code ec;
+        const bool local_tar_exists = fs::exists(local_tar, ec) &&
+                                      fs::is_regular_file(local_tar, ec) &&
+                                      fs::file_size(local_tar, ec) > 0;
+        const bool local_writable = from_tar_index::is_dir_writable(parent_dir);
+        const bool local_has_space = from_tar_index::has_enough_free_space(parent_dir);
+
+        const fs::path alt_dir = alt_cfg.alt_dir.empty() ? fs::path("/tmp") : alt_cfg.alt_dir;
+        const fs::path alt_tar = from_tar_index::make_alt_path_for_source(
+                src, alt_dir, local_tar.filename().string());
+        const bool alt_tar_exists = alt_cfg.enabled &&
+                                    fs::exists(alt_tar, ec) &&
+                                    fs::is_regular_file(alt_tar, ec) &&
+                                    fs::file_size(alt_tar, ec) > 0;
+
+        // Jeśli katalog obok nie ma praw zapisu i włączono katalog awaryjny,
+        // użyj istniejącego .tar w katalogu awaryjnym (jeśli już rozpakowany).
+        if (alt_cfg.enabled && !local_writable && alt_tar_exists) {
+            return alt_tar.string();
+        }
+
+        // Jeśli lokalny .tar już istnieje, używamy go od razu.
+        if (local_tar_exists) {
+            return local_tar.string();
+        }
+
+        // Próba rozpakowania obok archiwum (wymagane prawa zapisu i >= 100 MB wolnego miejsca).
+        if (local_writable && local_has_space) {
+            try {
+                std::cerr <<COLOR.WR<< "Rozpakowuję " <<COLOR._2<< src.string() <<COLOR.WR<< " -> " <<COLOR._1<< local_tar.string() << COLOR.NR <<std::endl;
+                decompress_gz_to_tar_atomic(src, local_tar, "");
+                return local_tar.string();
+            } catch (const std::runtime_error& ex) {
+                if (!alt_cfg.enabled) {
+                    throw;
+                }
+                std::cerr <<COLOR.ER<< "Wyjątek!: " <<COLOR._1<< ex.what()
+                          <<COLOR.ER<< " -> przechodzę do katalogu awaryjnego."<< COLOR.NR <<std::endl;
+            }
+        } else if (!alt_cfg.enabled) {
+            if (!local_writable) {
+                throw std::runtime_error("Brak praw zapisu do rozpakowania '" +
+                                         local_tar.string() +
+                                         "' [użyj --altd lub --altd=<katalog>]");
+            }
+            throw std::runtime_error("Za mało wolnego miejsca (< 100 MB) w katalogu '" +
+                                     parent_dir.string() +
+                                     "' do rozpakowania '" + local_tar.string() +
+                                     "' [użyj --altd lub --altd=<katalog>]");
+        }
+
+        if (!alt_cfg.enabled) {
+            throw std::runtime_error("Nie można rozpakować archiwum: " + archive_path);
+        }
+
+        if (alt_tar_exists) {
+            return alt_tar.string();
+        }
+
+        fs::create_directories(alt_dir, ec);
+        if (!from_tar_index::is_dir_writable(alt_dir)) {
+            throw std::runtime_error("Katalog awaryjny '" + alt_dir.string() +
+                                     "' nie jest dostępny do zapisu dla rozpakowanego .tar");
+        }
+
+#if defined(__unix__) || defined(__APPLE__)
+        const std::string suffix = "." + std::to_string(::getpid());
+#else
+        const std::string suffix = ".alt";
+#endif
+        std::cerr <<COLOR.WR<< "Rozpakowuję awaryjnie " <<COLOR._2<< src.string() <<COLOR.WR<< " -> " <<COLOR._1<< alt_tar.string() << COLOR.NR <<std::endl;
+        decompress_gz_to_tar_atomic(src, alt_tar, suffix);
+        return alt_tar.string();
+    }
 
     std::string default_tar_index_path(const std::string& tar_path) {
         return tar_path + ".fidx";
@@ -327,8 +509,6 @@ namespace archivetools {
         const bool alt_exists = alt_cfg.enabled &&
                                 fs::exists(alt_p, ec) && fs::is_regular_file(alt_p, ec);
 
-        // Gdy katalog obok archiwum nie ma prawa zapisu i włączono tryb awaryjny,
-        // preferuj indeks z katalogu awaryjnego (jeśli istnieje).
         if (alt_cfg.enabled && !local_writable && alt_exists) {
             out_path = alt_p.string();
             return true;
@@ -490,8 +670,8 @@ namespace archivetools {
 #else
             const std::string suffix = ".alt";
 #endif
-            std::cerr << "Uwaga: " << primary_err.what()
-                      << " -> zapisuję indeks awaryjnie w: " << alt_target << "\n";
+            std::cerr <<COLOR.ER<< "WYJĄTEK: " <<COLOR._1<< primary_err.what()
+                      <<COLOR.ER<< " -> zapisuję indeks awaryjnie w: " <<COLOR._2<< alt_target <<COLOR.NR<<std::endl;
 
             write_index_file_atomic(alt_target, suffix, entries);
             if (saved_index_path != nullptr) {
@@ -554,20 +734,6 @@ namespace archivetools {
         return entries;
     }
 
-    namespace {
-
-/**
- * @brief Tworzy nagłówek kolumny wyrównany do zadanej szerokości przez dopisanie znaków '_'.
- */
-        std::string pad_header_underscore(const std::string& label, std::size_t width) {
-            if (label.size() >= width) {
-                return label;
-            }
-            return label + std::string(width - label.size(), '_');
-        }
-
-    } // namespace
-
     void print_tar_index_human_readable(const std::vector<TarIndexEntry>& entries,
                                         std::ostream& os) {
         std::size_t max_idx_len = std::to_string(entries.empty() ? 0 : entries.size() - 1).size();
@@ -587,7 +753,6 @@ namespace archivetools {
         const std::size_t w_mtime = std::max<std::size_t>(5, max_mt_len);
         constexpr std::size_t w_dt = 19; // "YYYY-MM-DD HH:MM:SS"
 
-        // Nagłówek TSV z uzupełnieniem '_'
         os << pad_header_underscore("index", w_index)   << '\t'
            << pad_header_underscore("offset", w_off)    << '\t'
            << pad_header_underscore("size", w_size)     << '\t'
@@ -595,7 +760,6 @@ namespace archivetools {
            << pad_header_underscore("datetime", w_dt)   << '\t'
            << "path-->\n";
 
-        // Wiersze danych
         for (std::size_t i = 0; i < entries.size(); ++i) {
             const auto& e = entries[i];
             std::string dt_str = (e.mtime == 0) ? "-" : format_mtime_readable(e.mtime);
@@ -712,3 +876,4 @@ namespace archivetools {
     }
 
 } // namespace archivetools
+
