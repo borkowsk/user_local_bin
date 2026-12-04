@@ -1,0 +1,93 @@
+vim help file
+archivetools/
+├── build.sh                  <-- Skript bash, ktory upravjaje kompilaciju iz komandnoj linije
+├── CMakeLists.txt            <-- Konfiguracija kompilacije so sedmoma izvršnymy programami
+├── ČITAJ_TO.md               <-- tutoj fajl
+├── README.txt                <-- skračena, anglijskojazyčna versija opisa kataloga
+└── src
+    ├── a7z_indexer.cpp       <-- Obsługa listovanja arhivov 7z dla orudja aindexer
+    ├── arch_extractor.cpp    <-- Obča funkcija, ktora razpakovuje fajly iz arhivov
+    ├── dupl_miner_main.cpp   <-- Točka vhoda orudja dupminer: grupovanje duplikatov podle hašov
+    ├── encprobe_pl_main.cpp  <-- Točka vhoda orudja pl_probe: razpoznavanje kodovanja i konversija v UTF-8
+    ├── extractor_main.cpp    <-- Točka vhoda orudja aextractor: vozstanovjenje fajlov iz spiska TSV
+    ├── file_types.cpp        <-- Razpoznavanje tipov fajlov i arhivov (ZIP, RAR, TAR, TGZ, 7Z)
+    ├── from_tar.cpp          <-- Implementacija strojenja indeksa TAR i izvlečenja danyh črez seek
+    ├── from_tar.hpp          <-- Deklaracije API bystrogo indeksa i ekstrakcije TAR
+    ├── from_tar_index.hpp    <-- Obsługa alternativnoj lokalizacije i zapisa indeksa TAR
+    ├── from_tar_main.cpp     <-- Točka vhoda orudja fromtar
+    ├── hash_forge.hpp        <-- Obče deklaracije i pomočni funkcije, užyvane črez hashforge
+    ├── hash_forge_main.cpp   <-- Točka vhoda orudja hashforge: tvorjenje tablic hašov i opisov file
+    ├── hasher.cpp            <-- Pomočny modul; aktualno legky opis implementacije SHA-256
+    ├── indexer.hpp           <-- Obče deklaracije i definicije indeksirajučego modula
+    ├── indexer_main.cpp      <-- Točka vhoda orudja aindexer: indeksovanje katalogov i arhivov
+    ├── polish_encoding.hpp    <-- Razpoznavanje poljskyh kodovanj i konversija syryh danyh v UTF-8
+    ├── rar_indexer.cpp        <-- Obsługa listovanja arhivov RAR dla orudja aindexer
+    ├── system_with_guard.cpp  <-- Bezpečno vykonanje sistemnyh komand i obsługa ošibok potokov
+    ├── tar_indexer.cpp        <-- Obsługa listovanja arhivov TAR/TGZ dla orudja aindexer
+    ├── term_colors.h          <-- Definicije kolorovanja terminalnyh soobčenij
+    ├── tool_funcs.cpp         <-- Obče orudne funkcije, napr. proverka orudij i citovanje imen fajlov
+    ├── trim.hpp               <-- Orudje dla odstranjenja bielyh znakov iz krajov teksta
+    ├── zip_indexer.cpp        <-- Obsługa listovanja arhivov ZIP dla orudja aindexer
+    └── zip_raw_names_main.cpp <-- Točka vhoda orudja zip_raw_names: syre imena iz Central Directory ZIP
+
+PROGRAMY:
+  aindexer       Indeksuje katalog rekursivno i vypisuje TSV so stolbcami:
+                 ROZMER, DATA_MOD, TIP, ODNOSNA_PUTANJA. Soderžanje ZIP/RAR/TAR/7Z
+                 dopisuje se kako dodatkovi redky po imenah so separatorom //.
+
+  aextractor     Vozstanovjaje dane iz spiska TSV. Sohranjaje daty modifikacije, sortuje zapisy
+                 hronologično i propuščaje fajly, ktore uže sut i imajut identičny rozmer i čas.
+                 V slučaje kolizije imena dodavaje sufiksy (001), (002), i t.d.
+
+  hashforge      Tvori fajl hašov/opisa na osnově indeksa TSV i bazovogo kataloga.
+                 Obsługuvani tipy: tlsh, ssdeep, sha256, md5, file.
+
+  dupminer       Išče i grupuje duplikaty na osnově fajla hašov. Rezultat ide v
+                 fajl so razširjenjem .<tip_haša>.dup.
+
+  pl_probe       Razpoznavaje poljsko kodovanje syryh danyh i vypisuje rezultat kako UTF-8.
+                 Po umolčanju čitaje stdin ili fajl; -l/--per-line analizuje každu liniju otdělno.
+
+  zip_raw_names  Vypisuje syre bajty imen fajlov, zapisanyh v Central Directory arhiva ZIP.
+                 Jest polezno prěd prěkodovanjem dla orudij analizy imen, kodovanyh ne-UTF8.
+
+  fromtar        Stroji indeks TAR, listuje jego soderžanje ili izvlekaje ukazany fajl
+                 bez polnogo razpakovanja arhiva. Obsługuje --altd/--altd=<katalog>.
+
+UŽYTJE:
+aindexer      putanja/do/kataloga putanja/do/index_master.tsv
+
+aextractor    fajl_so_spiskom.tsv bazovy_katalog_arhivov ciljevy_katalog
+
+hashforge     index_master.tsv  tip_haša  putanja/do/bazovogo_kataloga
+              tipy: tlsh | ssdeep | sha256 | md5 | file
+
+dupminer      fajl_so_hašami  [tip_haša]
+
+pl_probe      [-l|--per-line] [vhodny_fajl]
+
+zip_raw_names <arhiv.zip> [--null]
+
+fromtar      [--altd|--altd=<katalog>] <arhiv.tar>
+fromtar      [--altd|--altd=<katalog>] <arhiv.tar> --list|-l
+fromtar      [--altd|--altd=<katalog>] <arhiv.tar> <fajl> [katalog|--stdout]
+
+PRIMĚRY:
+aindexer /dane/backupy backupy.tsv
+
+hashforge backupy.tsv sha256 /dane/backupy
+
+dupminer backupy.sha256
+
+zip_raw_names ne_utf8.zip --null | pl_probe -l
+
+fromtar /dane/backup.tar --list
+fromtar /dane/backup.tar "podkatalog/fajl.txt" /tmp
+fromtar /dane/backup.tar "podkatalog/fajl.txt" --stdout
+
+KOMPILACIJA:
+./build.sh
+
+Po kompilaciji CMake kopiruje izvršne fajly iz kataloga build v katalog archivetools:
+aindexer, aextractor, hashforge, dupminer, pl_probe, zip_raw_names i fromtar.
+
