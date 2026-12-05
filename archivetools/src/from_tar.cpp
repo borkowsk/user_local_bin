@@ -780,15 +780,29 @@ namespace archivetools {
     }
 
     const TarIndexEntry* find_tar_entry(const std::vector<TarIndexEntry>& entries,
-                                        const std::string& requested_path) {
+                                        const std::string& requested_path)
+    {
+        //LITERALNIE
         for (const auto& e : entries) {
             if (e.path == requested_path
-            ||  e.path == requested_path.substr(1)
             ) {
                 return &e;
             }
         }
 
+        //Z POMINIĘCIEM WIODĄCEGO ZNAKU "/" czy ewentualnie "\"
+        if(requested_path[0]=='/' || requested_path[0]=='\\' )
+        {
+            std::string no_slash = requested_path.substr(1);
+            for (const auto& e : entries) {
+                if (e.path == no_slash
+                        ) {
+                    return &e;
+                }
+            }
+        }
+
+        // Z POMINIĘCIEM PRZODUJĄCEJ SEKWENCJI "./"
         std::string norm_req = strip_dot_slash(requested_path);
         for (const auto& e : entries) {
             if (strip_dot_slash(e.path) == norm_req) {
@@ -796,6 +810,7 @@ namespace archivetools {
             }
         }
 
+        // BEZ SLASH-Y???
         if (norm_req.find('/') == std::string::npos) {
             for (const auto& e : entries) {
                 std::string norm_entry = strip_dot_slash(e.path);
