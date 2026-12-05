@@ -59,7 +59,8 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     fs::path filename_to_use;
     bool is_archive_item = (separator_pos != std::string::npos);
 
-    if (is_archive_item) {
+    if (is_archive_item)
+    {
         std::string internal_path = entry_path_str.substr(separator_pos + 2);
         filename_to_use = fs::path(internal_path).filename();
     } else {
@@ -73,10 +74,12 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
     }
 
     // Przypadek 1: Zwykły plik (kopiujemy do katalogu roboczego, by zachować jednolity obieg)
-    if (!is_archive_item) {
+    if (!is_archive_item)
+    {
         fs::path src_path = base_dir / entry_path_str;
         std::error_code ec;
-        if (fs::exists(src_path)) {
+        if (fs::exists(src_path))
+        {
            fs::copy_file(src_path, dest_path, fs::copy_options::overwrite_existing, ec);
            if(ec)
            {
@@ -102,27 +105,47 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
 
     std::string ext = full_archive_path.extension().string();
 
-    // Generowanie unikalnej nazwy pliku błędów dla tej konkretnej instancji programu
+    // Generowanie unikalnej nazwy pliku błędów dla PONIŻSZEGO WYWOŁANIA procesu rozpakowującego.
     fs::path error_log_path = "/tmp" + make_uniq_name("extraction_err_","txt",false);
 
     std::string cmd;
     //program from tar z tego samego pakietu radzi sobie z plikami tgz
-    if (filename_lower.find(".tar.gz") != std::string::npos || filename_lower.find(".tgz") != std::string::npos || filename_lower.find(".TGZ") != std::string::npos )
+    if (
+               filename_lower.find(".tar.gz") != std::string::npos
+            || filename_lower.find(".tgz") != std::string::npos
+            || filename_lower.find(".TGZ") != std::string::npos )
     {
         //cmd = "tar -O -xzf " + shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
         //cmd = "fromtar --altd=" + shell_quote(full_archive_path.string()) + ".archs/ " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-        cmd = "fromtar --altd " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".tar" || ext == ".TAR" || ext == ".TaR" || ext == ".Tar") {
+        cmd = "fromtar --altd " + shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (
+               ext == ".tar"
+            || ext == ".TAR"
+            || ext == ".TaR"
+            || ext == ".Tar") {
         //cmd = "tar -O -xf " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-        cmd = "fromtar --altd " +  shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".zip" || ext == ".ZIP" || ext == ".ZiP" || ext == ".Zip") {
-        cmd = "unzip -p " +    shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".rar" || ext == ".RAR" || ext == ".RaR" || ext == ".Rar") {
-        cmd = "unrar p -inul "+shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".7z" || ext == ".7Z") {
-        cmd = "7z e -so " +    shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
-    } else if (ext == ".gz" || ext == "Gz" || ext == "gZ" ) { //Pliki gz zawierające coś innego niż tar, bo te rozpatrzono już wcześniej.
-        cmd = "gzip -dc " +  shell_quote(full_archive_path.string()) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());  // --- wypakowywanie zawartości jedynego pliku w pliku gz
+        cmd = "fromtar --altd " + shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " --stdout > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (
+               ext == ".zip"
+            || ext == ".ZIP"
+            || ext == ".ZiP"
+            || ext == ".Zip") {
+        cmd = "unzip -p " +       shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (
+               ext == ".rar"
+            || ext == ".RAR"
+            || ext == ".RaR"
+            || ext == ".Rar") {
+        cmd = "unrar p -inul "+   shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (
+               ext == ".7z"
+            || ext == ".7Z") {
+        cmd = "7z e -so " +       shell_quote(full_archive_path.string()) + " " + shell_quote(internal_path) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());
+    } else if (
+               ext == ".gz"
+            || ext == ".Gz"
+            || ext == ".gZ" ) { //Pliki gz zawierające coś innego niż tar, bo te rozpatrzono już wcześniej.
+        cmd = "gzip -dc " +       shell_quote(full_archive_path.string()) + " > " + shell_quote(dest_path.string()) + " 2> " + shell_quote(error_log_path.string());  // --- wypakowywanie zawartości jedynego pliku w pliku gz
     }
 
     bool fail=false;

@@ -276,11 +276,14 @@ int main(int argc, char* argv[])
 
     std::cout <<COLOR._1<< "Generowanie skrótów/opisów typu " << hash_type << " na podstawie: " << index_tsv_path <<COLOR.NR<<std::endl;
     std::cout <<COLOR._3<< "Katalog bazowy danych: "<<COLOR._2<< base_dir  <<COLOR.NR<<std::endl;
-    std::uintmax_t processed_count = 0;
+    std::uintmax_t line_count = 0;
 
     long     last_extraction_time=0; //Czas ostatniej ekstrakcji pliku z archiwum w sekundach. Zero, jeśli krócej.
     unsigned file_count=skipped_lines; //Jeśli nic nie "skip-neliśmy" to `skipped_lines == 0`.
     while (std::getline(in, line)) {
+
+        line_count++;
+
         if (line.empty()) continue;
 
         std::stringstream ss(line);
@@ -306,6 +309,7 @@ int main(int argc, char* argv[])
                          <<COLOR.WR<<" ze względu na typ " //-> " "<<"because of type"<<" "
                          <<COLOR._1<<"'"<<COLOR._3<<type<<COLOR._1<<"'"<<std::flush;
                 std::cerr<<COLOR.NR<<std::endl;
+                file_count++; //Pominięty to też "procesowany"!
                 continue;
             }
 
@@ -318,6 +322,7 @@ int main(int argc, char* argv[])
                               << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of type"<<" "
                               << std::flush;
                     std::cerr << COLOR.NR << std::endl;
+                    file_count++; //Pominięty to też "procesowany"!
                     continue;
                 }
             }catch(...){
@@ -393,7 +398,6 @@ int main(int argc, char* argv[])
                 std::cerr<<COLOR.ER<<"Usuwanie pliku zwróciło kod błędu '"//"file remove return error code '"
                          <<COLOR._2<<ec<<COLOR.ER<<"' "<<COLOR.NR<<std::endl;
             }
-            processed_count++;
         }
     }
 
@@ -406,7 +410,7 @@ int main(int argc, char* argv[])
     //fs::remove_all(temp_dir, ec); //To może popsuć działanie innej kopii programu!!!
     //if(ec) std::cout<<"fs::remove return error code '"<<ec<<"'"<<std::endl;
 
-    std::cout <<COLOR._1<< "\nZakończono! Przetworzono wpisów: " <<COLOR._2<< processed_count <<COLOR.NR<< "\n";
+    std::cout << COLOR._1 << "\nZakończono! Przetworzono wpisów: " << COLOR._2 << line_count << COLOR.NR << "\n";
     std::cout <<COLOR._1<< "Wynik zapisano do: " <<COLOR._2<< output_hash_path <<COLOR.NR<<std::endl;
 
     return 0;
