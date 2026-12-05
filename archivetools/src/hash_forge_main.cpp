@@ -278,8 +278,8 @@ int main(int argc, char* argv[])
     std::cout <<COLOR._3<< "Katalog bazowy danych: "<<COLOR._2<< base_dir  <<COLOR.NR<<std::endl;
     std::uintmax_t processed_count = 0;
 
-    long     last_extraction_time=0; //Czas ostatniej ekstrakcji pliku z archiwum w sekundach. Zero jeśli krócej.
-    unsigned file_count=skipped_lines; //Jeśli nic nie "skipnelismy" to `skipped_lines == 0`.
+    long     last_extraction_time=0; //Czas ostatniej ekstrakcji pliku z archiwum w sekundach. Zero, jeśli krócej.
+    unsigned file_count=skipped_lines; //Jeśli nic nie "skip-neliśmy" to `skipped_lines == 0`.
     while (std::getline(in, line)) {
         if (line.empty()) continue;
 
@@ -307,6 +307,21 @@ int main(int argc, char* argv[])
                          <<COLOR._1<<"'"<<COLOR._3<<type<<COLOR._1<<"'"<<std::flush;
                 std::cerr<<COLOR.NR<<std::endl;
                 continue;
+            }
+
+            try
+            {
+                if(std::stoull(size) == 0)
+                {
+                    std::cerr << COLOR.WR << "Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
+                              << COLOR._1 << "'" << COLOR._2 << path << COLOR._1 << "'"
+                              << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of type"<<" "
+                              << std::flush;
+                    std::cerr << COLOR.NR << std::endl;
+                    continue;
+                }
+            }catch(...){
+                std::cerr<<COLOR.NR<<"Błąd konwersji rozmiaru pliku na liczbę"<<COLOR.NR<<std::endl;
             }
 
             // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
@@ -362,7 +377,7 @@ int main(int argc, char* argv[])
                 }
             } else {
                 std::cerr<<COLOR.ER<<"Plik "<<COLOR._2<<path
-                         <<COLOR.ER<<" jest zerowy albo nie udało się go wypakować."<<COLOR.NR<<std::endl;}
+                         <<COLOR.ER<<" niespodziewanie jest zerowy. Chyba nie udało się go wypakować."<<COLOR.NR<<std::endl;}
 
             file_count++;
 
