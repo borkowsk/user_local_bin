@@ -4,10 +4,11 @@
 /// Albo z pliku podanego jako argument.
 /// Wypisuje zdekodowaną treść w UTF-8 na stdout, a na stderr (lub jako dopisek) podaje wykryte kodowanie i punktację.
 /// @author GEMINI wg. specyfikacji W. Borkowski-ego.
-/// @date 2026-11-27 (last modification)
+/// @date 2026-12-06 (last modification)
 // Created by borkowsk on 27.11.26.
 
 #include "polish_encoding.hpp"
+#include "term_colors.h"
 
 #include <fstream>
 #include <iostream>
@@ -18,7 +19,8 @@
 namespace {
 
     void print_help(const char* prog) {
-        std::cerr << "Użycie: " << prog << " [-l|--per-line] [plik_wejściowy]\n"
+        std::cerr <<COLOR._1<< "Użycie: "
+                  <<COLOR.NR<< prog << " [-l|--per-line] [plik_wejściowy]\n"
                   << "  -l, --per-line   Analizuje i dekoduje każdą linię osobno.\n"
                   << "  (domyślnie)      Analizuje całe wejście jako jeden blok.\n"
                   << "Jeśli nie podano pliku, program czyta surowe bajty ze standardowego wejścia (stdin).\n";
@@ -28,6 +30,8 @@ namespace {
     }
 
 } // namespace
+
+term_colors COLOR{true};
 
 int main(int argc, char* argv[]) {
     bool per_line = false;
@@ -41,13 +45,15 @@ int main(int argc, char* argv[]) {
         } else if (arg == "-l" || arg == "--per-line") {
             per_line = true;
         } else if (!arg.empty() && arg[0] == '-') {
-            std::cerr << "Nieznana opcja: " << arg << "\n";
+            std::cerr <<COLOR.WR<< "Nieznana opcja: "
+                      <<COLOR._1<< arg << COLOR.NR<<std::endl;
             print_help(argv[0]);
             return 1;
         } else if (input_path == nullptr) {
             input_path = argv[i];
         } else {
-            std::cerr << "Zbyt wiele argumentów.\n";
+            std::cerr <<COLOR.WR<< "Zbyt wiele argumentów."
+                      <<COLOR.NR<<std::endl;
             print_help(argv[0]);
             return 1;
         }
@@ -57,7 +63,11 @@ int main(int argc, char* argv[]) {
     if (input_path != nullptr) {
         std::ifstream in(input_path, std::ios::binary);
         if (!in.is_open()) {
-            std::cerr << "Błąd: nie można otworzyć pliku: " << input_path << "\n";
+            auto err = errno;
+            std::cerr <<COLOR.ER<< "Błąd: nie można otworzyć pliku: "
+                      <<COLOR._2<< input_path
+                      <<COLOR._1<< " ["<<strerror(err)<<"]"
+                      <<COLOR.NR<< std::endl;
             return 1;
         }
         raw_data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());

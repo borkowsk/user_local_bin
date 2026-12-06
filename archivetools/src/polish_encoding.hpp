@@ -5,7 +5,7 @@
 /// Stara się rozpoznać kodowania: "UTF-8", "CP852", "CP1250", "ISO-8859-2", "MacCentralEurRoman" i "MAC".
 /// Łatwy do dołączenia w `indexer`, `hashforge`, `dupminer` czy `archiv_restore` bez grzebania w wielu targetach.
 /// @author GEMINI wg. specyfikacji W. Borkowski-ego.
-/// @date 2026-11-27 (last modification)
+/// @date 2026-12-06 (last modification)
 // Created by borkowsk on 27.11.26.
 #pragma once
 
@@ -112,7 +112,7 @@ namespace archivetools {
             return score;
         }
 
-        inline const std::vector<const char*>& domyslni_kandydaci_pl() {
+        inline const std::vector<const char*>& default_candidates_pl() {
             static const std::vector<const char*> candidates = {
                     "UTF-8",
                     "CP852",
@@ -134,7 +134,7 @@ namespace archivetools {
         best.score = -1000000000;
         best.valid = false;
 
-        for (const char* enc : detail::domyslni_kandydaci_pl()) {
+        for (const char* enc : detail::default_candidates_pl()) {
             std::string converted;
             if (detail::iconv_bytes_to_utf8(raw_input, enc, converted)) {
                 int s = detail::ocena_polskiego_utf8(converted);
@@ -161,7 +161,7 @@ namespace archivetools {
         int best_total_score = -1000000000;
         bool any_valid = false;
 
-        for (const char* enc : detail::domyslni_kandydaci_pl()) {
+        for (const char* enc : detail::default_candidates_pl()) {
             int total_score = 0;
             bool enc_ok = false;
 

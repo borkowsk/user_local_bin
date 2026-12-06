@@ -3,7 +3,7 @@
  * @brief Obsługa alternatywnego (awaryjnego) katalogu dla plików indeksu TAR.
  * Created by borkowsk on 29.11.26.
  * @authors GEMINI AI and W. Borkowski
- * @date 2026-12-04 (last modifications)
+ * @date 2026-12-06 (last modification)
  */
 
 #pragma once

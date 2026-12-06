@@ -3,12 +3,12 @@
  * @brief Implementacja funkcji budujących, wczytujących, prezentujących i wykorzystujących indeks TAR.
  * Created by borkowsk on 28.11.26.
  * @authors GEMINI AI and W. Borkowski
- * @date 2026-12-04 (last modifications)
+ * @date 2026-12-06 (last modifications)
  * @details
  * Zaktualizowana implementacja:
  * Wersja obsługująca różne warianty kodowania nagłówków w plikach tar:
  * - puste/zerowe/spacyjne pola ósemkowe (mtime = 0, gdy brak daty),
- * - kodowanie binarne GNU base-256 (0x80 dla dodatnich/zerowych oraz 0xFF dla ujemnych wartości mtime i size),
+ * - kodowanie binarne typu GNU base-256 (0 × 80 dla dodatnich/zerowych oraz 0xFF dla ujemnych wartości mtime i size),
  * - nadpisanie nazwy z rekordu GNU 'L' (././@LongLink) oraz podstawowych atrybutów PAX 'x' (path, size, mtime),
  *   nadal "bajt w bajt", bez przekodowywania znaków,
  * - awaryjny zapis i odczyt indeksu w katalogu alternatywnym (from_tar_index),
@@ -107,9 +107,9 @@ namespace archivetools {
 
             constexpr std::size_t kBufSize = 65536;
             char buf[kBufSize];
-            std::size_t nread = 0;
-            while ((nread = std::fread(buf, 1, kBufSize, pipe)) > 0) {
-                out.write(buf, static_cast<std::streamsize>(nread));
+            std::size_t n_read = 0;
+            while ((n_read = std::fread(buf, 1, kBufSize, pipe)) > 0) {
+                out.write(buf, static_cast<std::streamsize>(n_read));
                 if (!out) {
                     const int err = errno;
                     out.close();
@@ -121,11 +121,11 @@ namespace archivetools {
                 }
             }
 
-            const int ferror_flag = std::ferror(pipe);
+            const int file_error_flag = std::ferror(pipe);
             const int status = ::pclose(pipe);
             out.close();
 
-            if (ferror_flag != 0 || status != 0) {
+            if (file_error_flag != 0 || status != 0) {
                 std::error_code ec;
                 fs::remove(tmp_tar, ec);
                 throw std::runtime_error("Błąd dekompresji gzip archiwum: '" + gz_path.string() + "'");
@@ -171,13 +171,13 @@ namespace archivetools {
                 return 0;
             }
 
-            const unsigned char first = static_cast<unsigned char>(buf[0]);
+            const auto first = static_cast<unsigned char>(buf[0]);
 
             if ((first & 0x80U) != 0U) {
                 if (first == 0xFFU) {
                     uint64_t mag = 0;
                     for (std::size_t i = 0; i < len; ++i) {
-                        unsigned char inv = static_cast<unsigned char>(~static_cast<unsigned char>(buf[i]));
+                        auto inv = static_cast<unsigned char>(~static_cast<unsigned char>(buf[i]));
                         mag = (mag << 8) | static_cast<uint64_t>(inv);
                     }
                     mag += 1ULL;
@@ -187,7 +187,7 @@ namespace archivetools {
                     return -static_cast<int64_t>(mag);
                 }
 
-                uint64_t val = static_cast<uint64_t>(first & 0x7FU);
+                auto val = static_cast<uint64_t>(first & 0x7FU);
                 for (std::size_t i = 1; i < len; ++i) {
                     val = (val << 8) | static_cast<uint64_t>(static_cast<unsigned char>(buf[i]));
                 }
@@ -200,7 +200,7 @@ namespace archivetools {
             std::string s;
             s.reserve(len);
             for (std::size_t i = 0; i < len; ++i) {
-                unsigned char c = static_cast<unsigned char>(buf[i]);
+                auto c = static_cast<unsigned char>(buf[i]);
                 if (c == '\0') {
                     break;
                 }
@@ -325,7 +325,7 @@ namespace archivetools {
             if (mtime == 0) {
                 return "brak/1970-01-01 00:00:00";
             }
-            std::time_t t = static_cast<std::time_t>(mtime);
+            auto t = static_cast<std::time_t>(mtime);
             std::tm tm_buf{};
 #if defined(_POSIX_THREAD_SAFE_FUNCTIONS) || defined(__unix__) || defined(__APPLE__)
             if (localtime_r(&t, &tm_buf) == nullptr) {
@@ -360,14 +360,14 @@ namespace archivetools {
             }
 
             out.write(kIndexMagic, sizeof(kIndexMagic));
-            uint64_t count = static_cast<uint64_t>(entries.size());
+            auto count = static_cast<uint64_t>(entries.size());
             out.write(reinterpret_cast<const char*>(&count), sizeof(count));
 
             for (const auto& e : entries) {
                 out.write(reinterpret_cast<const char*>(&e.data_offset), sizeof(e.data_offset));
                 out.write(reinterpret_cast<const char*>(&e.size), sizeof(e.size));
                 out.write(reinterpret_cast<const char*>(&e.mtime), sizeof(e.mtime));
-                uint32_t path_len = static_cast<uint32_t>(e.path.size());
+                auto path_len = static_cast<uint32_t>(e.path.size());
                 out.write(reinterpret_cast<const char*>(&path_len), sizeof(path_len));
                 out.write(e.path.data(), static_cast<std::streamsize>(path_len));
             }
@@ -441,19 +441,23 @@ namespace archivetools {
         // Próba rozpakowania obok archiwum (wymagane prawa zapisu i >= 100 MB wolnego miejsca).
         if (local_writable && local_has_space) {
             try {
-                std::cerr <<COLOR.WR<< "Rozpakowuję " <<COLOR._2<< src.string() <<COLOR.WR<< " -> " <<COLOR._1<< local_tar.string() << COLOR.NR <<std::endl;
+                std::cerr <<COLOR.WR<< "Rozpakowuję " <<COLOR._2<< src.string()
+                          <<COLOR.WR<< " -> " <<COLOR._1<< local_tar.string()
+                          <<COLOR.NR <<std::endl;
                 decompress_gz_to_tar_atomic(src, local_tar, "");
                 return local_tar.string();
             } catch (const std::runtime_error& ex) {
                 if (!alt_cfg.enabled) {
                     throw;
                 }
-                std::cerr <<COLOR.ER<< "Wyjątek!: " <<COLOR._1<< ex.what()
-                          <<COLOR.ER<< " -> przechodzę do katalogu awaryjnego."<< COLOR.NR <<std::endl;
+                std::cerr <<COLOR.ER<< "Wyjątek!: "
+                          <<COLOR._1<<'['<< ex.what()<<']'
+                          <<COLOR.ER<< " Przechodzę do katalogu awaryjnego."
+                          <<COLOR.NR <<std::endl;
             }
         } else if (!alt_cfg.enabled) {
             if (!local_writable) {
-                throw std::runtime_error("Brak praw zapisu do rozpakowania '" +
+                throw std::runtime_error("Brak praw zapisu przy rozpakowaniu '" +
                                          local_tar.string() +
                                          "' [użyj --altd lub --altd=<katalog>]");
             }
@@ -482,7 +486,9 @@ namespace archivetools {
 #else
         const std::string suffix = ".alt";
 #endif
-        std::cerr <<COLOR.WR<< "Rozpakowuję awaryjnie " <<COLOR._2<< src.string() <<COLOR.WR<< " -> " <<COLOR._1<< alt_tar.string() << COLOR.NR <<std::endl;
+        std::cerr <<COLOR.WR<< "Rozpakowuję awaryjnie "
+                  <<COLOR._2<< src.string()
+                  <<COLOR.WR<< " -> " <<COLOR._1<< alt_tar.string() << COLOR.NR <<std::endl;
         decompress_gz_to_tar_atomic(src, alt_tar, suffix);
         return alt_tar.string();
     }
@@ -606,7 +612,7 @@ namespace archivetools {
                 if (std::string(header + 257, 5) == "ustar") {
                     std::string prefix = extract_c_string(header + 345, 155);
                     if (!prefix.empty()) {
-                        name = prefix + "/" + name;
+                        name = prefix; name += "/"; name += name;
                     }
                 }
             }
@@ -622,7 +628,7 @@ namespace archivetools {
             if (data_pos < 0) {
                 throw std::runtime_error("Błąd odczytu pozycji danych w pliku tar: " + tar_path);
             }
-            uint64_t data_offset = static_cast<uint64_t>(data_pos);
+            auto data_offset = static_cast<uint64_t>(data_pos);
 
             if ((typeflag == '0' || typeflag == '\0') && !name.empty()) {
                 TarIndexEntry entry;
@@ -670,8 +676,10 @@ namespace archivetools {
 #else
             const std::string suffix = ".alt";
 #endif
-            std::cerr <<COLOR.ER<< "WYJĄTEK: " <<COLOR._1<< primary_err.what()
-                      <<COLOR.ER<< " -> zapisuję indeks awaryjnie w: " <<COLOR._2<< alt_target <<COLOR.NR<<std::endl;
+            std::cerr <<COLOR.ER<< "WYJĄTEK: "
+                      <<COLOR._1<<"["<< primary_err.what() <<"]"
+                      <<COLOR.ER<< " -> zapisuję indeks awaryjnie w: "
+                      <<COLOR._2<< alt_target <<COLOR.NR<<std::endl;
 
             write_index_file_atomic(alt_target, suffix, entries);
             if (saved_index_path != nullptr) {

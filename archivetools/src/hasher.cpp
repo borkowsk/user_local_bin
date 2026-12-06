@@ -1,2 +1,3 @@
 /// @file
 /// Lekka implementacja SHA-256.
+/// @date 2026-12-06 (last modification)

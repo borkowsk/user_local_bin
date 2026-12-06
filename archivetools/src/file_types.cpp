@@ -1,6 +1,7 @@
 /// @file
 /// @brief Ustalanie typu pliku na podstawie rozszerzeń i magicznych bajtów
 /// @author GEMINI, under the supervision of W. T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include <string>
 #include <filesystem>
@@ -69,10 +70,10 @@ std::string check_archive_magic_bytes(const fs::path& filepath)
 
             if (filename_str.rfind(".tar.gz") != std::string::npos || filename_str.rfind(".tgz") != std::string::npos)
             {
-                return "TGZ!"; // To archiwum TAR spakowane gzipem - nadaje się do rozpakowania przez tar
+                return "TGZ!"; // To archiwum TAR spakowane gzip-em — nadaje się do rozpakowania przez tar
             }
 
-            return "GZ!"; // To zwykły, pojedynczy plik .gz - traktujemy go jako plik skompresowany
+            return "GZ!"; // To zwykły, pojedynczy plik .gz — traktujemy go jako plik skompresowany
         }
     }
 
@@ -91,7 +92,7 @@ std::string get_file_type(const fs::path& filepath)
     // Konwersja rozszerzenia na wielkie litery dla spójności w bazie
     std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
 
-    // 2. Definiujemy listę rozszerzeń "kontenerowych", które chcemy zgłębiać
+    // 2. Definiujemy listę "kontenerowych" rozszerzeń, które chcemy zgłębiać.
     if (ext == "ZIP" || ext == "RAR" || ext == "ARJ" || ext == "7Z"
      || ext == "TAR" || ext == "GZ" || ext == "TGZ") {
         // Zgłębiamy temat – sprawdzamy fizyczne nagłówki (magiczne bajty)

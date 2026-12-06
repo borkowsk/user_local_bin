@@ -2,6 +2,9 @@
 /// @brief Wypisuje na stdout surowe bajty nazw plików z Central Directory archiwum ZIP.
 /// @author GEMINI
 // Created by borkowsk on 27.11.26.
+/// @date 2026-12-06 (last modification)
+
+#include "term_colors.h"
 
 #include <cstdint>
 #include <fstream>
@@ -25,9 +28,12 @@ namespace {
 
 } // namespace
 
+term_colors COLOR{true};
+
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cerr << "Użycie: " << argv[0] << " <archiwum.zip> [--null]\n";
+        std::cerr <<COLOR._1<< "Użycie:\n\t"
+                  <<COLOR.NR<< argv[0] << " <archiwum.zip> [--null]\n";
         return 1;
     }
 
@@ -35,13 +41,16 @@ int main(int argc, char* argv[]) {
 
     std::ifstream in(argv[1], std::ios::binary | std::ios::ate);
     if (!in.is_open()) {
-        std::cerr << "Błąd otwarcia pliku: '" << argv[1] << "'\n";
+        auto err = errno;
+        std::cerr<<COLOR.ER<< "Błąd otwarcia pliku: '" <<COLOR._2<< argv[1] <<COLOR.ER<< "'"
+                 <<COLOR._1<<" ["<<strerror(err)<<']'
+                 <<COLOR.NR<<std::endl;
         return 1;
     }
 
     std::streamsize file_size = in.tellg();
     if (file_size < 22) {
-        std::cerr << "Plik zbyt mały na poprawne archiwum ZIP.\n";
+        std::cerr <<COLOR.ER<< "Plik zbyt mały na poprawne archiwum ZIP."<<COLOR.NR<<std::endl;
         return 1;
     }
 
@@ -49,7 +58,10 @@ int main(int argc, char* argv[]) {
     in.seekg(0, std::ios::beg);
     std::vector<uint8_t> buf(static_cast<size_t>(file_size));
     if (!in.read(reinterpret_cast<char*>(buf.data()), file_size)) {
-        std::cerr << "Błąd odczytu danych z pliku.\n";
+        auto err = errno;
+        std::cerr <<COLOR.ER<< "Błąd odczytu danych z pliku."
+                  <<COLOR._1<<'['<<strerror(err)<<']'
+                  <<COLOR.NR<<std::endl;
         return 1;
     }
 

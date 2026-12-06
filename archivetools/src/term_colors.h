@@ -1,7 +1,8 @@
 /// @file
 /// @brief Klasa udostępniająca kolory w terminalu zgodnym z VT100
 // Created by borkowsk on 27.11.26.
-/// @date 2026-11-27 (last modification)
+/// @date 2026-12-06 (last modification)
+
 #ifndef ARCHIVE_TOOLS_TERM_COLORS_H
 #define ARCHIVE_TOOLS_TERM_COLORS_H
 

@@ -1,7 +1,7 @@
 /// @file
 /// @brief Tworzenie tabeli duplikatów na podstawie tabeli hashy/Creating a table of duplicates based on a hash table
 /// @author GEMINI, under the supervision of W. T. Borkowski
-/// @date 2026-11-11 (created)
+/// @date 2026-12-06 (last modification)
 
 #include "term_colors.h"
 
@@ -91,8 +91,9 @@ int main(int argc, char* argv[]) {
 
     fs::path input_file = argv[1];
     if (!fs::exists(input_file)) {
-        std::cerr <<COLOR.ER<< "Błąd: Plik wejściowy nie istnieje: "
-                  <<COLOR._2<< input_file << COLOR.NR << std::endl;
+        std::cerr <<COLOR.ER<< "Błąd: Plik wejściowy nie istnieje: '"
+                  <<COLOR._2<< input_file<<COLOR.ER<<"'"
+                  <<COLOR.NR << std::endl;
         return 1;
     }
 
@@ -117,8 +118,11 @@ int main(int argc, char* argv[]) {
 
     std::ifstream in(input_file);
     if (!in.is_open()) {
+        auto err=errno;
         std::cerr <<COLOR.ER << "Błąd: Nie można otworzyć pliku do odczytu: "
-                  <<COLOR._2 << input_file <<COLOR.NR<<std::endl;
+                  <<COLOR._2 << input_file
+                  <<COLOR._1 << " [" <<strerror(err)<<"]"
+                  <<COLOR.NR << std::endl;
         return 1;
     }
 
@@ -158,8 +162,11 @@ int main(int argc, char* argv[]) {
 
     std::ofstream out(output_file, std::ios::out | std::ios::trunc);
     if (!out.is_open()) {
+        auto err = errno;
         std::cerr <<COLOR.ER<< "Błąd: Nie można otworzyć pliku do zapisu: "
-                  <<COLOR._2<< output_file <<COLOR.NR<<std::endl;
+                  <<COLOR._2<< output_file
+                  <<COLOR._1<< " ["<<strerror(err)<<"]"
+                  <<COLOR.NR<< std::endl;
         return 1;
     }
 

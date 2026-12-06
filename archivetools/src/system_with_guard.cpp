@@ -1,9 +1,12 @@
 //
 // Created by borkowsk on 27.11.26.
-//
+/// @date 2026-12-06 (last modification)
+
+#include "term_colors.h"
+
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <signal.h>
+//#include <csignal>
 #include <unistd.h>
 #include <chrono>
 #include <thread>
@@ -56,8 +59,9 @@ int system_with_guard(const std::string& cmd,  ///< Komenda do wykonania
             ::kill(-pid, SIGKILL);
             ::waitpid(pid, &status, 0);
             killed = true;
-            std::cerr << master_name<<(!master_name.empty()?": ":"")
-                      <<"Przerwano pod-proces – wykryto wiszące pytanie."<<std::endl;
+            std::cerr <<COLOR._1<< master_name<<COLOR.WR<<(!master_name.empty()?": ":"")
+                      <<COLOR.WR<<"Przerwano pod-proces – wykryto wiszące pytanie."
+                      <<COLOR.NR<<std::endl;
             break;
         }
 
@@ -79,9 +83,10 @@ int system_with_guard(const std::string& cmd,  ///< Komenda do wykonania
             ::kill(-pid, SIGKILL);
             ::waitpid(pid, &status, 0);
             killed = true;
-            std::cerr <<master_name<<(!master_name.empty()?": ":"")
-                      <<"Przerwano pod-proces po "
-                      << timeout_seconds << "s."<<std::endl;
+            std::cerr <<COLOR._1<< master_name<<COLOR.WR<<(!master_name.empty()?": ":"")
+                      <<COLOR.WR<< "Przerwano pod-proces po "
+                      <<COLOR._2<< timeout_seconds <<COLOR.WR<<"s."
+                      <<COLOR.NR<< std::endl;
             break;
         }
 

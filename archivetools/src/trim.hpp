@@ -1,6 +1,7 @@
 /// @file
-/// @brief Usuwanie spacji po obu stronach stringu.
+/// @brief Usuwanie spacji po obu stronach string-u.
 /// @author GEMINI
+/// @date 2026-12-06 (last modification)
 
 #pragma once
 #include <string>

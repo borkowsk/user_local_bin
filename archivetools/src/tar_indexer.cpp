@@ -1,9 +1,11 @@
 /// @file
 /// @brief Obsługa listowania ZIP/RAR/TAR/ARJ.
 /// @author GEMINI & Wojciech T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "trim.hpp"
 #include "indexer.hpp"
+#include "term_colors.h"
 
 #include <iostream>
 #include <fstream>
@@ -31,7 +33,11 @@ int process_tar_archive(const fs::path& tar_path, const fs::path& base_dir, std:
 #endif
 
     if (!pipe) {
-        std::cerr << "Błąd: Nie udało się uruchomić polecenia dla archiwum TAR: " << tar_path << "\n";
+        auto err = errno;
+        std::cerr <<COLOR.ER<< "Błąd: Nie udało się uruchomić polecenia dla archiwum TAR: '"
+                  <<COLOR._2<< tar_path <<COLOR.ER<<"' "
+                  <<COLOR._1<<'['<<strerror(err)<<']'
+                  <<COLOR.NR<< std::endl;
         return 0;
     }
 
@@ -75,7 +81,7 @@ int process_tar_archive(const fs::path& tar_path, const fs::path& base_dir, std:
                 full_datetime += " " + time_str + ":00"; // format YYYY-MM-DD HH:MM:SS
 
                 // Zapis w formacie TSV:
-                // ROZMIAR \t DATA_MOD \t TYP \t ŚCIEŻKA_ZEWNĘTRZNA//ŚCIEŻKA_WEWNĘTRZNA
+                // ROZMIAR \t DATA_MOD \t TYP \t ŚCIEŻKA-ZEWNĘTRZNA//ŚCIEŻKA-WEWNĘTRZNA
                 out_tsv << size_str << "\t"
                         << full_datetime << "\t"
                         << ext << "\t"

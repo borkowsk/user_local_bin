@@ -5,7 +5,7 @@
 /// (np. arch.zip//dir/sub/plik.txt) bierzemy ścieżkę wewnętrzną (dir/sub/plik.txt) i łączymy z target_dir.
 /// Kolizje nazw: Jeśli plik docelowy już istnieje, dokładamy do stem() przyrostek (001), (002), ...
 /// (z zachowaniem rozszerzenia, np. raport(001).pdf). Jeśli plik jest dokładnie taki sam (wg. nazwy, rozmiaru i czasu)
-/// , jak któryś z plików juz znajdujących się w docelowym miejscu to nie jest kopiowany.
+/// , jak któryś z plików już znajdujących się w docelowym miejscu to nie jest kopiowany.
 /// Sortowanie i daty (DATE-TIME): Wpisujemy wiersze do tablicy, parsujemy DATE-TIME (obsługując typowe formaty
 /// YYYY-MM-DD HH:MM:SS oraz YYYY-MM-DDTHH:MM:SS / YYYY-MM-DD_HH:MM:SS) i sortujemy rosnąco po czasie.
 /// Ponieważ przetwarzamy pliki od najstarszego do najmłodszego, ustawienie `last_write_time` dla każdego wypakowanego
@@ -13,7 +13,7 @@
 /// w nim zawartego (a na koniec jeszcze wyrównujemy katalogi w kolejności od najgłębszych
 /// , na wypadek pustych podkatalogów lub rozjazdów).
 /// @authors GEMINI pod kierunkiem W. Borkowski
-/// @date 2026 (last modification)
+/// @date 2026-12-06 (last modification)
 ///
 
 #include "term_colors.h"
@@ -151,7 +151,7 @@ fs::path extract_relative_dest_path(const std::string& entry_path_str, bool& is_
         while (!internal.empty() && (internal.front() == '/' || internal.front() == '\\')) {
             internal.erase(internal.begin());
         }
-        return fs::path(internal);
+        return {internal};
     }
 
     is_archive_item = false;
@@ -160,7 +160,7 @@ fs::path extract_relative_dest_path(const std::string& entry_path_str, bool& is_
     while (!rel.empty() && (rel.front() == '/' || rel.front() == '\\')) {
         rel.erase(rel.begin());
     }
-    return fs::path(rel);
+    return {rel};
 }
 
 /// Sprawdza, czy istniejący na dysku plik ma identyczny rozmiar i czas modyfikacji jak wpis TSV.
@@ -235,8 +235,10 @@ void apply_timestamps_upwards(const fs::path& file_path, const fs::path& target_
     std::error_code ec;
     fs::last_write_time(file_path, ftime, ec);
     if (ec) {
+        //auto err = errno; ???
         std::cerr <<COLOR.ER<< "Uwaga: nie udało się ustawić czasu pliku '"
-                  <<COLOR._2<< file_path << "': " << ec.message() << COLOR.NR << std::endl;
+                  <<COLOR._2<< file_path << "' "
+                  <<COLOR._1<<'['<< ec.message() <<']'<< COLOR.NR << std::endl;
     }
 
     fs::path norm_target = fs::weakly_canonical(target_dir, ec);
@@ -264,7 +266,7 @@ bool extract_single_entry(const std::string& entry_path_str,
     if (ec) {
         std::cerr <<COLOR.ER<< "Błąd tworzenia katalogu dla '"
                   <<COLOR._2<< dest_path << COLOR.ER<< "': "
-                  <<COLOR._2<< ec.message() << COLOR.NR << std::endl;
+                  <<COLOR._1<<'['<< ec.message() <<']'<< COLOR.NR << std::endl;
         return false;
     }
 
@@ -277,10 +279,10 @@ bool extract_single_entry(const std::string& entry_path_str,
         }
         fs::copy_file(src_path, dest_path, fs::copy_options::overwrite_existing, ec);
         if (ec) {
-            std::cerr <<COLOR.NR<< "Nieudane kopiowanie '"
-                      <<COLOR._2<< src_path <<COLOR.NR<<"' --> '"
-                      <<COLOR._2<< dest_path <<COLOR.NR<< "': "
-                      <<COLOR._2<< ec.message() << COLOR.NR << std::endl;
+            std::cerr <<COLOR.ER<< "Nieudane kopiowanie '"
+                      <<COLOR._2<< src_path <<COLOR.ER<<"' --> '"
+                      <<COLOR._2<< dest_path <<COLOR.ER<< "': "
+                      <<COLOR._1<<'['<< ec.message()<<']'<< COLOR.NR << std::endl;
             return false;
         }
         return true;
@@ -293,7 +295,8 @@ bool extract_single_entry(const std::string& entry_path_str,
 
     if (!fs::exists(full_archive_path)) {
         std::cerr <<COLOR.ER<< "Brak archiwum źródłowego: '"
-                  <<COLOR._2<< full_archive_path << COLOR.NR << std::endl;
+                  <<COLOR._2<< full_archive_path <<COLOR.ER<< "'"
+                  <<COLOR.NR<< std::endl;
         return false;
     }
 
@@ -333,7 +336,9 @@ bool extract_single_entry(const std::string& entry_path_str,
         ok = (rc == 0) && fs::exists(dest_path);
     } else {
         std::cerr <<COLOR.ER<< "Nie mogę stworzyć polecenia wypakowującego dla '"
-                  <<COLOR._2<< entry_path_str << COLOR.NR << std::endl;
+                  <<COLOR._2<< entry_path_str
+                  <<COLOR.ER<< ". Prawdopodobnie nieobsługiwany typ archiwum."
+                  << COLOR.NR << std::endl;
     }
 
     ec.clear();
@@ -342,8 +347,9 @@ bool extract_single_entry(const std::string& entry_path_str,
         if (ec) {
             std::cerr <<COLOR.ER<< "fs::remove "
                       <<COLOR._2<< error_log_path.string()
-                      <<COLOR.ER<< " zwróciło kod błędu '"
-                      <<COLOR._1<< ec.message() << COLOR.NR << std::endl;
+                      <<COLOR.ER<< " zwróciło błąd ["
+                      <<COLOR._1<< ec.message() << COLOR.ER <<"]"
+                      <<COLOR.NR<< std::endl;
         }
     }
 
@@ -381,14 +387,18 @@ int main(int argc, char* argv[]) {
     if (ec) {
         std::cerr <<COLOR.ER<< "Błąd: nie można utworzyć katalogu docelowego '"
                   <<COLOR._2<< target_dir
-                  <<COLOR.ER<< "': " <<COLOR._1<< ec.message() << COLOR.NR << std::endl;
+                  <<COLOR.ER<< "' [" <<COLOR._1<< ec.message() <<COLOR.ER<<"]"
+                  << COLOR.NR << std::endl;
         return 1;
     }
 
     std::ifstream in(list_file);
     if (!in.is_open()) {
+        auto err=errno;
         std::cerr <<COLOR.ER<< "Błąd: nie można otworzyć pliku listy: "
-                  <<COLOR._2<< list_file << COLOR.NR << std::endl;
+                  <<COLOR._2<< list_file
+                  <<COLOR._1<<" ["<<strerror(err)<<']'
+                  <<COLOR.NR << std::endl;
         return 1;
     }
 
@@ -411,7 +421,7 @@ int main(int argc, char* argv[]) {
             item.seq = entries.size();
             entries.push_back(std::move(item));
         } else {
-            std::cerr <<COLOR.ER<< "Uwaga: pominięto niepoprawny wiersz "
+            std::cerr <<COLOR.ER<< "Uwaga: pominięto niepoprawny wiersz nr "
                       <<COLOR._1<< line_no <<COLOR.ER<< " w "
                       <<COLOR._2<< list_file << COLOR.NR << std::endl;
         }

@@ -1,6 +1,7 @@
 /// @file
 /// @brief Obsługa listowania ZIP/RAR/TAR/ARJ/7z.
 /// @author GEMINI, under the supervision of W. T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "term_colors.h"
 #include "trim.hpp"
@@ -29,8 +30,10 @@ int process_7z_archive(const fs::path& archive_path, const fs::path& base_dir, s
 #endif
 
     if (!pipe) {
+        auto err=errno;
         std::cerr <<COLOR.ER<< "Błąd: Nie udało się uruchomić polecenia dla archiwum 7Z: "
-                  <<COLOR._2<< archive_path <<COLOR.NR<<std::endl;
+                  <<COLOR._2<< archive_path <<' '<<COLOR._1<<std::strerror(err)
+                  <<COLOR.NR<<std::endl;
         return 0;
     }
 

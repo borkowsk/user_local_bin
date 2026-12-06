@@ -1,6 +1,7 @@
 /// @file
 /// @brief Indeksowanie plików w katalogu z uwzględnieniem zawartości archiwów / Indexing files in a directory, including the contents of archives
 /// @author GEMINI, under the supervision of W. T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "term_colors.h"
 #include <iostream>
@@ -47,8 +48,8 @@ std::string format_time(const fs::file_time_type& ftime) {
 
 /// Wyświetla informacje o użyciu programu.
 void print_help(const char* prog_name) {
-    std::cerr <<COLOR._1<< "Program do indeksowania zawartości katalogów wraz z archiwami pierwszego poziomu."<<COLOR.NR;
-    std::cerr << "Użycie: " << prog_name << " <ścieżka_do_indeksowania> <plik_wynikowy.tsv>"<<std::endl;
+    std::cerr <<COLOR._1<<"Program do indeksowania zawartości katalogów wraz z archiwami pierwszego poziomu.\n";
+    std::cerr <<"Użycie:\n\t"<<COLOR.NR<< prog_name << " <ścieżka do indeksowania> <plik wynikowy.tsv>"<<std::endl;
 }
 
 term_colors COLOR(true);
@@ -70,13 +71,16 @@ int main(int argc, char* argv[]) {
 
     std::ofstream out(output_tsv, std::ios::out | std::ios::trunc);
     if (!out.is_open()) {
-        std::cerr <<COLOR.NR<< "Błąd: Nie można utworzyć pliku wynikowego: "
-                  <<COLOR._2<< output_tsv << COLOR.NR <<std::endl;
+        auto err = errno;
+        std::cerr <<COLOR.ER<< "Błąd: Nie można utworzyć pliku wynikowego: '"
+                  <<COLOR._2<< output_tsv <<COLOR.ER<<"' "
+                  <<COLOR._1<<'['<<strerror(err)<<"]"
+                  <<COLOR.NR<<std::endl;
         return 1;
     }
 
     // Nagłówek TSV
-    out << "ROZMIAR\tDATA_MOD\tTYP\tŚCIEŻKA_WZGLĘDNA\n";
+    out << "ROZMIAR\tDATA_MOD\tTYP\tŚCIEŻKA-WZGLĘDNA\n";
 
     std::cout << "Skanowanie katalogu: " << target_dir << " ...\n";
     std::uintmax_t file_count = 0;
@@ -128,7 +132,7 @@ int main(int argc, char* argv[]) {
         }
     } catch (const std::exception& e) {
         std::cerr <<COLOR.NR<< "\nBłąd podczas iteracji: "
-                  <<COLOR._1<< e.what() << COLOR.NR <<std::endl;
+                  <<COLOR._1<<'['<< e.what() <<']'<< COLOR.NR <<std::endl;
     }
 
     out.close();

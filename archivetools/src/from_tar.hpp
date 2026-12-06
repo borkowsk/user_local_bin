@@ -3,7 +3,7 @@
  * @brief Indeksowanie offsetów bajtowych archiwów TAR oraz szybki odczyt plików przez seek.
  * Created by borkowsk on 28.11.26.
  * @authors GEMINI AI and W. Borkowski
- * @date 2026-12-04 (last modifications)
+ * @date 2026-12-06 (last modification)
  */
 
 #pragma once
@@ -92,7 +92,7 @@ namespace archivetools {
 /**
  * @brief Wypisuje zawartość indeksu w czytelnej dla człowieka postaci tekstowej.
  * @param entries Kolekcja wpisów z indeksu TAR.
- * @param os Strumień wyjściowy (np. @c std::cout).
+ * @param os Strumień wyjściowy (np. std::cout).
  * @throws std::runtime_error W razie błędu zapisu do strumienia wyjściowego.
  */
     void print_tar_index_human_readable(const std::vector<TarIndexEntry>& entries,
@@ -122,8 +122,9 @@ namespace archivetools {
  * @brief Wydobywa wpis z archiwum TAR na wskazany strumień wyjściowy z użyciem seek.
  * @param tar_path Ścieżka do archiwum TAR.
  * @param entry Wpis indeksowy określający offset i rozmiar danych.
- * @param os Strumień docelowy (np. @c std::cout lub strumień pliku).
- * @throws std::runtime_error Rzuca wyjątek w razie błędu wykonania funkcji `seek` albo błędu odczytu TAR albo błędu zapisu do strumienia.
+ * @param os Strumień docelowy (np. std::cout lub strumień pliku).
+ * @throws std::runtime_error Rzuca wyjątek w razie błędu wykonania funkcji `seek` albo błędu odczytu TAR
+ *                          , albo błędu zapisu do strumienia.
  */
     void extract_tar_entry_to_stream(const std::string& tar_path,
                                      const TarIndexEntry& entry,

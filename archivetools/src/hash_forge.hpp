@@ -1,5 +1,7 @@
 /// @file
 /// @brief Nagłówki wspólnych funkcji.
+/// @date 2026-12-06 (last modification)
+
 #ifndef HASH_FORGE_HPP
 #define HASH_FORGE_HPP
 

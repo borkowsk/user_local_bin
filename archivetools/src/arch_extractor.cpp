@@ -1,6 +1,7 @@
 /// @file
 /// @brief Wypakowywanie pliku z archiwum.
 /// @author GEMINI, under the supervision of W. T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "term_colors.h"
 #include "hash_forge.hpp"
@@ -83,8 +84,10 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
            fs::copy_file(src_path, dest_path, fs::copy_options::overwrite_existing, ec);
            if(ec)
            {
-               std::cerr<<COLOR.ER<<"Nieudane kopiowanie do katalogu tymczasowego: "<<COLOR._2<<ec.message()<<std::endl;
-               std::cerr<<COLOR._3<<src_path<<COLOR.ER<<" --> "<<COLOR._2<<dest_path<<COLOR.NR<<std::endl;
+               std::cerr<<COLOR.ER<<"Nieudane kopiowanie do katalogu tymczasowego: "<<COLOR._2<<ec.message()<<std::endl
+                        <<COLOR._3<<src_path
+                        <<COLOR.ER<<" --> "<<COLOR._2<<dest_path
+                        <<COLOR.NR<<std::endl;
            }
         }
         //std::cout<<"Zwykły plik:'"<<dest_path<<"'"<<std::endl;
@@ -157,9 +160,11 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
 
         auto ret_code=system_with_guard(cmd,WAIT_TIME,elapsed_time, error_log_path, err_contains_password_prompt, "Hashforge");
         if(ret_code < 0) {
-            std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'" << COLOR.NR << std::endl; fail=true;
+            std::cerr << COLOR.ER << "Nie udało się wypakować pliku '" << COLOR._2 << entry_path_str << COLOR.ER << "'"
+                      << COLOR._1 << "Rcode=" << ret_code
+                      << COLOR.NR << std::endl; fail=true;
         }
-        if(elapsed_time>10){
+        if(elapsed_time>15){
             std::cerr<< COLOR.WR << "Podejrzanie długie wypakowywanie: '" << COLOR._2 << entry_path_str <<COLOR.WR<<"'"<< COLOR.NR <<std::endl;
         }
         when_pipe_errors_logged(error_log_path.string(),entry_path_str,ext.c_str()+1); //To nie odróżnia ostrzeżeń od błędów, więc się nie da...
@@ -168,13 +173,14 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
         if(ec)
         {
             std::cerr<<COLOR.ER<<"fs::remove "<<COLOR._2<<error_log_path.string()
-                     <<COLOR.ER<<" zwróciło kod błędu '"<<COLOR._2<<ec<<COLOR.ER<<"'"<<COLOR.NR<<std::endl;
+                     <<COLOR.ER<<" zwróciło błąd '"<<COLOR._1<<ec.message()<<COLOR.ER<<"'"<<COLOR.NR<<std::endl;
         }
     }
     else
     {
         std::cerr<<COLOR.ER<<"Nie mogę stworzyć polecenia wypakowującego dla '"
-                 <<COLOR._2<<entry_path_str<<COLOR.ER<<"'"<<std::endl;
+                 <<COLOR._2<<entry_path_str
+                 <<COLOR.ER<<"'. Prawdopodobnie nieobsługiwany typ archiwum."<<std::endl;
     }
 
     return !fail?dest_path:"";

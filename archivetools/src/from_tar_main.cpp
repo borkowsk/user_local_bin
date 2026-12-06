@@ -4,7 +4,7 @@
  * @details Dla plików gzipowanych najpierw wydobywany jest tar. Przy braku miejsca lub praw zapisu do katalogu tymczasowego.
  * Created by borkowsk on 28.11.26.
  * @authors GEMINI AI and W. Borkowski
- * @date 2026-12-04 (last modifications)
+ * @date 2026-12-06 (last modification)
  */
 
 #include "from_tar.hpp"
@@ -21,7 +21,7 @@ namespace {
  * @param prog_name Nazwa programu (@c argv[0]).
  */
     void print_usage(const char* prog_name) {
-        std::cerr << "Użycie:\n"
+        std::cerr <<COLOR._1<< "Użycie:\n"<<COLOR.NR
                   << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar|.tar.gz|.tgz>                      "
                   << "(buduje lub przebudowuje indeks)\n"
                   << "  " << prog_name << " [--altd|--altd=<katalog>] <archiwum.tar|.tar.gz|.tgz> --list|-l            "
@@ -87,12 +87,16 @@ int main(int argc, char* argv[]) {
 
         if (rebuild_only || !has_index) {
             std::string saved_path;
-            std::cerr <<COLOR.WR<< "Buduję indeks dla: " <<COLOR._2<< effective_tar_path <<COLOR.NR<<std::endl;
+            std::cerr <<COLOR.WR<< "Buduję indeks dla: "
+                      <<COLOR._2<< effective_tar_path
+                      <<COLOR.NR<<std::endl;
             entries = archivetools::build_and_save_tar_index(
                     effective_tar_path, index_path, alt_cfg, &saved_path);
             if (rebuild_only) {
-                std::cerr <<COLOR.WR<< "Zindeksowano wpisów: " <<COLOR._1<< entries.size()
-                          <<COLOR.WR<< " -> " <<COLOR._2<< saved_path <<COLOR.NR<<std::endl;
+                std::cerr <<COLOR.WR<< "Zindeksowano wpisów: "
+                          <<COLOR._1<< entries.size()
+                          <<COLOR.WR<< " -> " <<COLOR._2<< saved_path
+                          <<COLOR.NR<<std::endl;
                 return 0;
             }
         } else {
@@ -108,8 +112,10 @@ int main(int argc, char* argv[]) {
         const archivetools::TarIndexEntry* found =
                 archivetools::find_tar_entry(entries, second_arg);
         if (!found) {
-            std::cerr <<COLOR.ER<< "Błąd: Nie znaleziono pliku '" <<COLOR._1<< second_arg
-                      <<COLOR.ER<< "' w archiwum '" <<COLOR._2<< input_archive_path <<COLOR.NR<<std::endl;
+            std::cerr <<COLOR.ER<< "Błąd: Nie znaleziono pliku '"
+                      <<COLOR._1<< second_arg
+                      <<COLOR.ER<< "' w archiwum '" <<COLOR._2<< input_archive_path
+                      <<COLOR.NR<<std::endl;
             return 2;
         }
 
@@ -122,7 +128,9 @@ int main(int argc, char* argv[]) {
 
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr <<COLOR.ER<< "Błąd: " <<COLOR._1<< ex.what() <<COLOR.NR<<std::endl;
+        std::cerr <<COLOR.ER<< "Błąd: "
+                  <<COLOR._1<<'['<< ex.what() <<']'
+                  <<COLOR.NR<<std::endl;
         return 1;
     }
 }

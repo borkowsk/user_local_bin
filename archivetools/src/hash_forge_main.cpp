@@ -1,6 +1,7 @@
 /// @file
 /// @brief Tworzenie tabel z hashami i inną dodatkową informacją/Creating tables with hashes and other additional information
 /// @author GEMINI, under the supervision of W. T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "hash_forge.hpp"
 #include "term_colors.h"
@@ -115,7 +116,7 @@ std::size_t skip_input(std::istream& in, const std::string& skip_target) {
 
         if (matched) {
             in.clear();
-            //if (!in.seekg(line_pos)) { return 0; } //??? To przywraca ścieżkę która juz była obrobiona.
+            //if (!in.seekg(line_pos)) { return 0; } //??? To przywraca ścieżkę, która już była obrobiona.
             return skipped;
         }
 
@@ -167,7 +168,7 @@ bool open_hash_output_with_fallback(const fs::path& preferred_path,
 
     if (!out.is_open()) {
         const int second_err = errno;
-        std::cerr <<COLOR.ER << "Błąd: nie można otworzyć pliku wynikowego również w /tmp: '"
+        std::cerr <<COLOR.ER << "Błąd: nie można otworzyć pliku wynikowego również w katalogu tymczasowym: '"
                   <<COLOR._2 << fallback_path.string()
                   <<COLOR.ER << "' [" <<COLOR._1<< std::strerror(second_err)<<COLOR.ER<<"]"
                   <<COLOR.NR << std::endl;
@@ -212,7 +213,8 @@ int main(int argc, char* argv[])
 
     // Walidacja dostępności zewnętrznego narzędzia CLI
     if (!is_tool_available((hash_type!="md5"?hash_type:hash_type+"sum"))) {
-        std::cerr <<COLOR.ER<< "Błąd krytyczny: Narzędzie '" << hash_type << "' nie zostało znalezione w systemie (PATH)!\n";
+        std::cerr <<COLOR.ER<< "Błąd krytyczny: Narzędzie '" << hash_type
+                  <<"' nie zostało znalezione w systemie (PATH)!\n";
         std::cerr <<COLOR.WR<< "Upewnij się, że jest zainstalowane i dostępne w zmiennych środowiskowych."<<COLOR.NR<<std::endl;
         return 2;
     }
@@ -246,7 +248,8 @@ int main(int argc, char* argv[])
     {
         skipped_lines=skip_input(in, SKIP);
         if(skipped_lines==0){
-            std::cerr<<COLOR.ER<<"Nie udało się przesunąć wejścia. Przerywam!"<<COLOR.NR<<std::endl;
+            std::cerr<<COLOR.ER<<"Nie udało się przesunąć wejścia. Przerywam!"
+                     <<COLOR.NR<<std::endl;
             return -5;
         }
         out_append=true;
@@ -261,7 +264,8 @@ int main(int argc, char* argv[])
     std::ofstream out;
     fs::path actual_output_path;
     if (!open_hash_output_with_fallback(output_hash_path,out_append,out, actual_output_path)) {
-        std::cerr <<COLOR.ER<< "Błąd krytyczny: Nie można otworzyć pliku wyjściowego!"<<COLOR.NR<<std::endl;
+        std::cerr <<COLOR.ER<< "Błąd krytyczny: Nie można otworzyć pliku wyjściowego!"
+                  <<COLOR.NR<<std::endl;
         return -1; // lub rzucenie wyjątku / obsługa błędu zgodnie z resztą funkcji
     }
 
@@ -304,7 +308,7 @@ int main(int argc, char* argv[])
                 &&  IGNORED.find(" "+type+" ") != std::string::npos
             )
             {
-                std::cerr<<COLOR.WR<<"Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
+                std::cerr<<COLOR.WR<<"Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file" << " "
                          <<COLOR._1<<"'"<<COLOR._2<<path<<COLOR._1<<"'"
                          <<COLOR.WR<<" ze względu na typ " //-> " "<<"because of type"<<" "
                          <<COLOR._1<<"'"<<COLOR._3<<type<<COLOR._1<<"'"<<std::flush;
@@ -319,14 +323,14 @@ int main(int argc, char* argv[])
                 {
                     std::cerr << COLOR.WR << "Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
                               << COLOR._1 << "'" << COLOR._2 << path << COLOR._1 << "'"
-                              << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of type"<<" "
+                              << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of size"<<" "
                               << std::flush;
                     std::cerr << COLOR.NR << std::endl;
                     file_count++; //Pominięty to też "procesowany"!
                     continue;
                 }
             }catch(...){
-                std::cerr<<COLOR.NR<<"Błąd konwersji rozmiaru pliku na liczbę"<<COLOR.NR<<std::endl;
+                std::cerr<<COLOR.NR<<"Błąd konwersji rozmiaru pliku '"<<size<<"' na liczbę"<<COLOR.NR<<std::endl;
             }
 
             // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
@@ -376,13 +380,17 @@ int main(int argc, char* argv[])
                 }
                 else
                 {
+                    auto err = errno;
                     std::cerr<<COLOR.WR<<"Błąd otwarcia potoku '"//"Error opening pipe '"
-                             <<COLOR._2<<cmd<<COLOR.WR<<"'"<<COLOR.NR<<std::endl;
-                    perror("popen");
+                             <<COLOR._2<<cmd<<COLOR.WR<<"' "
+                             <<COLOR._1<<'['<<strerror(err)<<']'
+                             <<COLOR.NR<<std::endl;
                 }
             } else {
                 std::cerr<<COLOR.ER<<"Plik "<<COLOR._2<<path
-                         <<COLOR.ER<<" niespodziewanie jest zerowy. Chyba nie udało się go wypakować."<<COLOR.NR<<std::endl;}
+                         <<COLOR.ER<<" niespodziewanie jest zerowy. Chyba nie udało się go wypakować."
+                         <<COLOR.NR<<std::endl;
+            }
 
             file_count++;
 
@@ -395,8 +403,8 @@ int main(int argc, char* argv[])
             fs::remove(physical_file, ec);
             if(ec)
             {
-                std::cerr<<COLOR.ER<<"Usuwanie pliku zwróciło kod błędu '"//"file remove return error code '"
-                         <<COLOR._2<<ec<<COLOR.ER<<"' "<<COLOR.NR<<std::endl;
+                std::cerr<<COLOR.ER<<"Usuwanie pliku zwróciło błąd "//"file remove return error code '"
+                         <<COLOR._2<<'['<<ec.message()<<']'<<COLOR.NR<<std::endl;
             }
         }
     }

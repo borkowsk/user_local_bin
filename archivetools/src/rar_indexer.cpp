@@ -1,9 +1,11 @@
 /// @file
 /// @brief Obsługa listowania RAR.
 /// @author GEMINI & Wojciech T. Borkowski
+/// @date 2026-12-06 (last modification)
 
 #include "trim.hpp"
 #include "indexer.hpp"
+#include "term_colors.h"
 
 #include <iostream>
 #include <fstream>
@@ -32,7 +34,11 @@ int process_rar_archive(const fs::path& rar_path, const fs::path& base_dir, std:
 #endif
 
     if (!pipe) {
-        std::cerr << "Błąd: Nie udało się uruchomić polecenia dla archiwum RAR: " << rar_path << "\n";
+        auto err = errno;
+        std::cerr <<COLOR.ER<< "Błąd: Nie udało się uruchomić polecenia dla archiwum RAR: '"
+                  <<COLOR._2<< rar_path <<COLOR.ER<<"' "
+                  <<COLOR._1<< '['<<strerror(err)<<']'
+                  <<COLOR.NR<<std::endl;
         return 0;
     }
 

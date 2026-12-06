@@ -1,6 +1,6 @@
 //
 // Created by borkowsk on 25.11.26.
-/// @date 2026 (last modif.)
+/// @date 2026-12-06 (last modification)
 
 #include "term_colors.h"
 #include "hash_forge.hpp"
@@ -77,7 +77,7 @@ bool when_pipe_errors_logged(const std::string& error_log_path,
                               <<COLOR.WR<< "'"<<COLOR.NR<<std::flush;
                     reported_header = true;
                 }
-                std::cerr << "  -> " <<COLOR.ER<< err_line <<COLOR.NR<<std::endl;
+                std::cerr << "  -> " <<COLOR._3<< err_line <<COLOR.NR<<std::endl;
             }
         }
         err_in.close();
