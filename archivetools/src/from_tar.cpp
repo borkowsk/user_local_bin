@@ -113,7 +113,8 @@ namespace archivetools {
             const int status = ::pclose(pipe);
             out_tar.close();
 
-            if (file_error_flag != 0 || status != 0) {
+            if (file_error_flag != 0 || status != 0)
+            {
                 std::string errors;
                 if(fs::exists(error_log_path) && fs::file_size(error_log_path) > 0)
                 {
@@ -123,13 +124,23 @@ namespace archivetools {
                     err_in.close();
                 }
 
-                std::error_code ec;
-                fs::remove(tmp_tar, ec);
-                fs::remove(error_log_path,ec); //`ec` ignorujemy, bo ten plik i tak w tempie i mało ważny.
+                if(errors.find("unexpected end of file") != std::string::npos)
+                {
+                    std::cerr<<COLOR.WR<<"Ignorowalny błąd dekompresji archiwum '"
+                             <<COLOR._2<<gz_path.string()
+                             <<COLOR._1<<" ["<<errors<<']'<<COLOR.NR<<std::endl;
+                    //Tym razem nie kończymy awaryjnie.
+                }
+                else
+                { //Inne możliwe błędy
+                    std::error_code ec;
+                    fs::remove(error_log_path, ec); //`ec` ignorujemy, bo ten plik i tak w tempie i mało ważny.
+                    fs::remove(tmp_tar, ec);
 
-                throw std::runtime_error("Błąd dekompresji gzip dla archiwum: '" + gz_path.string() + "' "
-                                         "["+errors+"]"
-                            );
+                    throw std::runtime_error("Błąd dekompresji gzip dla archiwum: '" + gz_path.string()
+                                             + "' Raport:" + errors
+                    );
+                }
             }
 
             std::error_code ec;
