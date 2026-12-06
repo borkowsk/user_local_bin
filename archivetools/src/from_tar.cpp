@@ -16,6 +16,7 @@
  */
 
 #include "from_tar.hpp"
+#include "hash_forge.hpp"
 #include "term_colors.h"
 
 #include <algorithm>
@@ -58,22 +59,6 @@ namespace archivetools {
         };
 
 /**
- * @brief "Esc-ejpuje" pojedynczy argument dla powłoki POSIX w pojedynczych cudzysłowach.
- */
-        std::string shell_quote(const std::string& s) {
-            std::string out = "'";
-            for (char c : s) {
-                if (c == '\'') {
-                    out += "'\\''";
-                } else {
-                    out.push_back(c);
-                }
-            }
-            out.push_back('\'');
-            return out;
-        }
-
-/**
  * @brief Dekompresuje plik `.gz` (`gzip -dc`) bezpośrednio do `target_tar`
  *        z użyciem pliku tymczasowego i `fs::rename`.
  */
@@ -86,19 +71,22 @@ namespace archivetools {
             }
 
             const fs::path tmp_tar = target_tar.string() + ".tmp" + unique_suffix;
-            const std::string cmd = "gzip -dc -- " + shell_quote(gz_path.string());
 
+            // Generowanie unikalnej nazwy pliku błędów dla tej konkretnej instancji programu
+            fs::path error_log_path = make_uniq_name("from_tar_err_","txt");
+
+            const std::string cmd = "gzip -dc -- " + shell_quote(gz_path.string()) + " 2> " + shell_quote(error_log_path);
             errno = 0;
             FILE* pipe = ::popen(cmd.c_str(), "r");
             if (pipe == nullptr) {
                 const int err = errno;
-                throw std::runtime_error("Nie można uruchomić dekompresji gzip dla '" +
+                throw std::runtime_error("Nie można uruchomić gzip dla '" +
                                          gz_path.string() + "' [" + std::strerror(err) + "]");
             }
 
             errno = 0;
-            std::ofstream out(tmp_tar, std::ios::binary | std::ios::trunc);
-            if (!out) {
+            std::ofstream out_tar(tmp_tar, std::ios::binary | std::ios::trunc);
+            if (!out_tar) {
                 const int err = errno;
                 ::pclose(pipe);
                 throw std::runtime_error("Nie można utworzyć tymczasowego pliku .tar: '" +
@@ -109,10 +97,10 @@ namespace archivetools {
             char buf[kBufSize];
             std::size_t n_read = 0;
             while ((n_read = std::fread(buf, 1, kBufSize, pipe)) > 0) {
-                out.write(buf, static_cast<std::streamsize>(n_read));
-                if (!out) {
+                out_tar.write(buf, static_cast<std::streamsize>(n_read));
+                if (!out_tar) {
                     const int err = errno;
-                    out.close();
+                    out_tar.close();
                     ::pclose(pipe);
                     std::error_code ec;
                     fs::remove(tmp_tar, ec);
@@ -123,15 +111,30 @@ namespace archivetools {
 
             const int file_error_flag = std::ferror(pipe);
             const int status = ::pclose(pipe);
-            out.close();
+            out_tar.close();
 
             if (file_error_flag != 0 || status != 0) {
+                std::string errors;
+                if(fs::exists(error_log_path) && fs::file_size(error_log_path) > 0)
+                {
+                    std::ifstream err_in(error_log_path);
+                    errors.assign(std::istreambuf_iterator<char>(err_in),
+                                  std::istreambuf_iterator<char>());
+                    err_in.close();
+                }
+
                 std::error_code ec;
                 fs::remove(tmp_tar, ec);
-                throw std::runtime_error("Błąd dekompresji gzip archiwum: '" + gz_path.string() + "'");
+                fs::remove(error_log_path,ec); //`ec` ignorujemy, bo ten plik i tak w tempie i mało ważny.
+
+                throw std::runtime_error("Błąd dekompresji gzip dla archiwum: '" + gz_path.string() + "' "
+                                         "["+errors+"]"
+                            );
             }
 
             std::error_code ec;
+            fs::remove(error_log_path,ec); //`ec` ignorujemy, bo ten plik i tak w tempie i mało ważny.
+
             fs::rename(tmp_tar, target_tar, ec);
             if (ec) {
                 fs::remove(tmp_tar, ec);
@@ -642,10 +645,11 @@ namespace archivetools {
             uint64_t skip_bytes = align_to_block(file_size);
             in.seekg(static_cast<std::streamoff>(data_offset + skip_bytes), std::ios::beg);
             if (!in) {
-                throw std::runtime_error("Błąd przewijania archiwum tar podczas indeksowania: " + tar_path);
+                auto err = errno;
+                throw std::runtime_error( "Błąd przewijania archiwum tar podczas indeksowania: "
+                                          + tar_path + " ["+ strerror(err) +"]" );
             }
         }
-
         const fs::path target_local(index_path);
         try {
             write_index_file_atomic(target_local, "", entries);

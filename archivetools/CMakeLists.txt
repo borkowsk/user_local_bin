@@ -60,9 +60,10 @@ add_executable(zip_raw_names
 
 add_executable(fromtar
         src/from_tar.hpp
-        src/from_tar_main.cpp
-        src/from_tar.cpp
         src/from_tar_index.hpp
+        src/from_tar_main.cpp
+        src/tool_funcs.cpp
+        src/from_tar.cpp
 )
 
 # Kopiowanie skompilowanych plików do katalogu archivetools/ (tam, gdzie leży CMakeLists.txt)
