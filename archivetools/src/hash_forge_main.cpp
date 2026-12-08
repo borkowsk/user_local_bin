@@ -22,8 +22,9 @@ namespace fs = std::filesystem;
 fs::path prepare_file_for_hashing(const std::string& entry_path_str,
                                   const fs::path& base_dir,
                                   const fs::path& target_dir,
-                                  long& elapsed_time
-);
+                                  long& elapsed_time,
+                                  bool& do_not_del_returned
+    );
 
 /// Wyświetla informacje o użyciu programu.
 void print_help(const char* prog_name,const char* version=nullptr)
@@ -334,7 +335,8 @@ int main(int argc, char* argv[])
             }
 
             // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
-            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir , last_extraction_time); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
+            bool do_not_del_returned=true;
+            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir , last_extraction_time,do_not_del_returned); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
             //if(verbose) std::cout<<path<<" -> "<<physical_file<<std::endl;
 
             if (!physical_file.empty()
@@ -399,12 +401,16 @@ int main(int argc, char* argv[])
                 std::cout <<COLOR.NR<< "\rOpracowano plików: "<<COLOR._1<< file_count <<COLOR.NR<<"...  "<< std::flush;
             }
 
-            std::error_code ec;
-            fs::remove(physical_file, ec);
-            if(ec)
+            // Kasuje tylko, gdy to jest konieczne, bo był tymczasowy.
+            if(!do_not_del_returned)
             {
-                std::cerr<<COLOR.ER<<"Usuwanie pliku zwróciło błąd "//"file remove return error code '"
-                         <<COLOR._2<<'['<<ec.message()<<']'<<COLOR.NR<<std::endl;
+                std::error_code ec;
+                fs::remove(physical_file, ec);
+                if(ec)
+                {
+                    std::cerr << COLOR.ER << "Usuwanie pliku zwróciło błąd "//"file remove return error code '"
+                              << COLOR._2 << '[' << ec.message() << ']' << COLOR.NR << std::endl;
+                }
             }
         }
     }

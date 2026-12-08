@@ -52,7 +52,8 @@ bool err_contains_password_prompt(const std::string& err_file)
 fs::path prepare_file_for_hashing(const std::string& entry_path_str,
                                   const fs::path& base_dir,
                                   const fs::path& target_dir,
-                                  long& elapsed_time
+                                  long& elapsed_time,
+                                  bool& do_not_del_returned
                                   )
 {
     size_t separator_pos = entry_path_str.find("//");
@@ -74,24 +75,27 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
         dest_path = target_dir / (generate_random_prefix() + filename_to_use.string());
     }
 
-    // Przypadek 1: Zwykły plik (kopiujemy do katalogu roboczego, by zachować jednolity obieg)
+    // Przypadek 1: Zwykły plik
     if (!is_archive_item)
     {
-        fs::path src_path = base_dir / entry_path_str;
-        std::error_code ec;
-        if (fs::exists(src_path))
-        {
-           fs::copy_file(src_path, dest_path, fs::copy_options::overwrite_existing, ec);
-           if(ec)
-           {
-               std::cerr<<COLOR.ER<<"Nieudane kopiowanie do katalogu tymczasowego: "<<COLOR._2<<ec.message()<<std::endl
-                        <<COLOR._3<<src_path
-                        <<COLOR.ER<<" --> "<<COLOR._2<<dest_path
-                        <<COLOR.NR<<std::endl;
-           }
-        }
+        fs::path src_path = base_dir / entry_path_str; // kopiujemy do katalogu roboczego, by zachować jednolity obieg. Dziwne marnotrawstwo...
+//        std::error_code ec;
+//        if (fs::exists(src_path))
+//        {
+//           fs::copy_file(src_path, dest_path, fs::copy_options::overwrite_existing, ec);
+//           if(ec)
+//           {
+//               std::cerr<<COLOR.ER<<"Nieudane kopiowanie do katalogu tymczasowego: "<<COLOR._2<<ec.message()<<std::endl
+//                        <<COLOR._3<<src_path
+//                        <<COLOR.ER<<" --> "<<COLOR._2<<dest_path
+//                        <<COLOR.NR<<std::endl;
+//               return {""}
+//           }
+//        }
+//      return dest_path;
         //std::cout<<"Zwykły plik:'"<<dest_path<<"'"<<std::endl;
-        return dest_path;
+        do_not_del_returned=true;
+        return src_path;
     }
 
     //std::cout<<"Plik do wypakowania:'"<<dest_path<<"'"<<std::endl;
@@ -183,5 +187,6 @@ fs::path prepare_file_for_hashing(const std::string& entry_path_str,
                  <<COLOR.ER<<"'. Prawdopodobnie nieobsługiwany typ archiwum."<<std::endl;
     }
 
+    do_not_del_returned=false;
     return !fail?dest_path:"";
 }
