@@ -1,7 +1,7 @@
 /// @file
 /// @brief Tworzenie tabel z hashami i inną dodatkową informacją/Creating tables with hashes and other additional information
 /// @author GEMINI, under the supervision of W. T. Borkowski
-/// @date 2026-12-06 (last modification)
+/// @date 2026-12-11 (last modification)
 
 #include "hash_forge.hpp"
 #include "term_colors.h"
@@ -278,141 +278,171 @@ int main(int argc, char* argv[])
     //fs::path temp_dir = fs::current_path() / "tmp_hashed";
     fs::create_directories(temp_dir);
 
-
-    std::cout <<COLOR._1<< "Generowanie skrótów/opisów typu " << hash_type << " na podstawie: " << index_tsv_path <<COLOR.NR<<std::endl;
+    std::cout <<COLOR._1<< "Generowanie skrótów/opisów typu "<<COLOR._3<< hash_type <<COLOR._1<< " na podstawie: " << index_tsv_path <<COLOR.NR<<std::endl;
     std::cout <<COLOR._3<< "Katalog bazowy danych: "<<COLOR._2<< base_dir  <<COLOR.NR<<std::endl;
     std::uintmax_t line_count = 0;
 
     long     last_extraction_time=0; //Czas ostatniej ekstrakcji pliku z archiwum w sekundach. Zero, jeśli krócej.
     unsigned file_count=skipped_lines; //Jeśli nic nie "skip-neliśmy" to `skipped_lines == 0`.
-    while (std::getline(in, line)) {
 
-        line_count++;
+    while (std::getline(in, line)) // Wczytanie kolejnej linii pliku tsv.
+    {
+        line_count++; //Zaliczone...
 
-        if (line.empty()) continue;
+        std::string size, date, type, path; //Musi być poza try{} bo jest używane w catch(){}
+        try
+        {
+            if(line.empty()) continue; // Ta linia jest pusta!
 
-        std::stringstream ss(line);
-        std::string size, date, type, path;
+            std::stringstream ss(line); //Ułatwiamy sobie czytanie składowych linii.
 
-        // Poprawione wczytywanie rozdzielone tabulacją
-        if (std::getline(ss, size, '\t') &&
-            std::getline(ss, date, '\t') &&
-            std::getline(ss, type, '\t') &&
-            std::getline(ss, path, '\t')) {
-
-            //POTWIERDZONE TYPY, ZWŁASZCZA ARCHIWÓW, MOGĄ MIEĆ NA KOŃCU '!'.
-            if (!type.empty() && type.back() == '!')
-            { type.pop_back(); }
-
-            // NIE MA SENSU HASH-OWANIE ARCHIWÓW.
-            if( !type.empty()
-                &&  IGNORED.find(" "+type+" ") != std::string::npos
-            )
+            // Poprawione wczytywanie rozdzielone tabulacją
+            if(std::getline(ss, size, '\t') &&
+               std::getline(ss, date, '\t') &&
+               std::getline(ss, type, '\t') &&
+               std::getline(ss, path, '\t'))
             {
-                std::cerr<<COLOR.WR<<"Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file" << " "
-                         <<COLOR._1<<"'"<<COLOR._2<<path<<COLOR._1<<"'"
-                         <<COLOR.WR<<" ze względu na typ " //-> " "<<"because of type"<<" "
-                         <<COLOR._1<<"'"<<COLOR._3<<type<<COLOR._1<<"'"<<std::flush;
-                std::cerr<<COLOR.NR<<std::endl;
-                file_count++; //Pominięty to też "procesowany"!
-                continue;
-            }
 
-            try
-            {
-                if(std::stoull(size) == 0)
+                //POTWIERDZONE TYPY, ZWŁASZCZA ARCHIWÓW, MOGĄ MIEĆ NA KOŃCU '!'.
+                if(!type.empty() && type.back() == '!')
+                { type.pop_back(); }
+
+                // NIE MA SENSU HASH-OWANIE ARCHIWÓW.
+                if(!type.empty()
+                   && IGNORED.find(" " + type + " ") != std::string::npos
+                        )
                 {
-                    std::cerr << COLOR.WR << "Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
+                    std::cerr << COLOR.WR << "Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file" << " "
                               << COLOR._1 << "'" << COLOR._2 << path << COLOR._1 << "'"
-                              << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of size"<<" "
-                              << std::flush;
+                              << COLOR.WR << " ze względu na typ " //-> " "<<"because of type"<<" "
+                              << COLOR._1 << "'" << COLOR._3 << type << COLOR._1 << "'" << std::flush;
                     std::cerr << COLOR.NR << std::endl;
                     file_count++; //Pominięty to też "procesowany"!
                     continue;
                 }
-            }catch(...){
-                std::cerr<<COLOR.NR<<"Błąd konwersji rozmiaru pliku '"<<size<<"' na liczbę"<<COLOR.NR<<std::endl;
+
+                try
+                {
+                    if(std::stoull(size) == 0)
+                    {
+                        std::cerr << COLOR.WR << "Ostrzeżenie: Pominięto plik " //"Warning: Skipped the file"<<" "
+                                  << COLOR._1 << "'" << COLOR._2 << path << COLOR._1 << "'"
+                                  << COLOR.WR << " ze względu zerowy rozmiar. " //-> " "<<"because of size"<<" "
+                                  << std::flush;
+                        std::cerr << COLOR.NR << std::endl;
+                        file_count++; //Pominięty to też "procesowany"!
+                        continue;
+                    }
+                } catch(std::runtime_error err)
+                {
+                    std::cerr << COLOR.ER << "Błąd konwersji rozmiaru pliku '" << size << "' na liczbę ["
+                              << COLOR._1 << err.what() << COLOR.ER << ']'
+                              << COLOR.NR << std::endl;
+                }
+
+                // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
+                bool do_not_del_returned = true;
+                fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir, last_extraction_time,
+                                                                  do_not_del_returned); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
+                //if(verbose) std::cout<<path<<" -> "<<physical_file<<std::endl;
+
+                if(!physical_file.empty()
+                   && fs::exists(physical_file)
+                   && fs::file_size(physical_file) > 0
+                        )
+                {
+                    // PRZYGOTOWANIE KOMENDY DLA popen
+                    std::string cmd;
+                    if(hash_type == "tlsh")
+                    {
+                        cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " +
+                              shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
+                    } else if(hash_type == "ssdeep")
+                    {
+                        cmd = "ssdeep -cbs " + shell_quote(physical_file.string()) + " 2> " +
+                              shell_quote(error_log_path.string()) + " | sed '1d'";
+                    } else if(hash_type == "file")
+                    {
+                        cmd = "file " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string());
+                    } else if(hash_type == "md5" || hash_type == "sha256")
+                    {
+                        // standardowe narzędzia coreutils zwracają: <hash>  <nazwa_pliku>
+                        // Używamy sed, aby odciąć wszystko od pierwszej spacji i zostawić sam hash.
+                        cmd = hash_type + "sum " + shell_quote(physical_file.string()) + " 2> " +
+                              shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
+                    }
+
+                    /// WŁAŚCIWE WYKONANIE popen I ZAPIS DO PLIKU WYJŚCIOWEGO
+                    errno = 0;
+                    FILE *pipe = popen(cmd.c_str(), "r");
+                    if(errno == 0 && pipe)
+                    {
+                        std::array<char, 512> buffer{""};
+                        std::string hash_output{};
+
+                        while(fgets(buffer.data(), buffer.size(), pipe) != nullptr)
+                        {
+                            hash_output += buffer.data();
+                        }
+                        pclose(pipe);
+
+                        // ZAPIS TEGO CO WYPRODUKOWAŁO popen
+                        if(!hash_output.empty())
+                        {
+                            bool properly_ends = hash_output.back() == '\n';
+                            out << '"' << path << "\"," << hash_output << (properly_ends?"":"\n");
+                            out.flush();
+                        }
+
+                        when_pipe_errors_logged(error_log_path.string(), path, hash_type);
+                    } else
+                    {
+                        auto err = errno;
+                        std::cerr << COLOR.WR << "Błąd otwarcia potoku '"//"Error opening pipe '"
+                                  << COLOR._2 << cmd << COLOR.WR << "' "
+                                  << COLOR._1 << '[' << strerror(err) << ']'
+                                  << COLOR.NR << std::endl;
+                    }
+                } else
+                {
+                    std::cerr << COLOR.ER << "Plik " << COLOR._2 << path
+                              << COLOR.ER << " niespodziewanie jest zerowy. Chyba nie udało się go wypakować."
+                              << COLOR.NR << std::endl;
+                }
+
+                // Kasuje tylko, gdy to jest konieczne, bo był tymczasowy.
+                if(!do_not_del_returned)
+                {
+                    std::error_code ec;
+                    fs::remove(physical_file, ec);
+                    if(ec)
+                    {
+                        std::cerr << COLOR.ER << "Usuwanie pliku zwróciło błąd "//"file remove return error code '"
+                                  << COLOR._2 << '[' << ec.message() << ']' << COLOR.NR << std::endl;
+                    }
+                }
+
             }
 
-            // Przygotowanie fizycznego pliku na dysku (wypakowanie / skopiowanie) z użyciem jawnego base_dir-rectory.
-            bool do_not_del_returned=true;
-            fs::path physical_file = prepare_file_for_hashing(path, base_dir, temp_dir , last_extraction_time,do_not_del_returned); //Jak coś nie wyszło to może też zwrócić pustą ścieżkę.
-            //if(verbose) std::cout<<path<<" -> "<<physical_file<<std::endl;
-
-            if (!physical_file.empty()
-            && fs::exists(physical_file)
-            && fs::file_size(physical_file) > 0
-            )
-            {
-                // PRZYGOTOWANIE KOMENDY DLA popen
-                std::string cmd;
-                if (hash_type == "tlsh") {
-                    cmd = "tlsh -f " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
-                } else if (hash_type == "ssdeep") {
-                    cmd = "ssdeep -cbs " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed '1d'";
-                } else if (hash_type == "file") {
-                    cmd = "file " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string());
-                } else if (hash_type == "md5" || hash_type == "sha256") {
-                    // standardowe narzędzia coreutils zwracają: <hash>  <nazwa_pliku>
-                    // Używamy sed, aby odciąć wszystko od pierwszej spacji i zostawić sam hash.
-                    cmd = hash_type + "sum " + shell_quote(physical_file.string()) + " 2> " + shell_quote(error_log_path.string()) + " | sed 's/[[:space:]].*//'";
-                }
-
-                /// WŁAŚCIWE WYKONANIE popen I ZAPIS DO PLIKU WYJŚCIOWEGO
-                errno=0;
-                FILE* pipe = popen(cmd.c_str(), "r");
-                if (errno==0 && pipe)
-                {
-                    std::array<char, 512> buffer{""};
-                    std::string hash_output{};
-
-                    while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) {
-                        hash_output += buffer.data();
-                    }
-                    pclose(pipe);
-
-                    // ZAPIS TEGO CO WYPRODUKOWAŁO popen
-                    if (!hash_output.empty()) {
-                        bool properly_ends=hash_output.back() == '\n';
-                        out <<'"'<< path << "\"," << hash_output <<(properly_ends?"":"\n");
-                        out.flush();
-                    }
-
-                    when_pipe_errors_logged(error_log_path.string(),path,hash_type);
-                }
-                else
-                {
-                    auto err = errno;
-                    std::cerr<<COLOR.WR<<"Błąd otwarcia potoku '"//"Error opening pipe '"
-                             <<COLOR._2<<cmd<<COLOR.WR<<"' "
-                             <<COLOR._1<<'['<<strerror(err)<<']'
-                             <<COLOR.NR<<std::endl;
-                }
-            } else {
-                std::cerr<<COLOR.ER<<"Plik "<<COLOR._2<<path
-                         <<COLOR.ER<<" niespodziewanie jest zerowy. Chyba nie udało się go wypakować."
+        } catch(const std::runtime_error& err){
+                std::cerr<<COLOR.ER<<"Run-time exception "
+                         <<COLOR._1<<err.what()
+                         <<COLOR.ER<<"for the file '"
+                         <<COLOR._2<<path<<COLOR.ER<<"', which is therefore skipped."
                          <<COLOR.NR<<std::endl;
-            }
-
-            file_count++;
-
-            if (file_count<100 || last_extraction_time>0 || file_count % 10 == 0)
-            {
-                std::cout <<COLOR.NR<< "\rOpracowano plików: "<<COLOR._1<< file_count <<COLOR.NR<<"...  "<< std::flush;
-            }
-
-            // Kasuje tylko, gdy to jest konieczne, bo był tymczasowy.
-            if(!do_not_del_returned)
-            {
-                std::error_code ec;
-                fs::remove(physical_file, ec);
-                if(ec)
-                {
-                    std::cerr << COLOR.ER << "Usuwanie pliku zwróciło błąd "//"file remove return error code '"
-                              << COLOR._2 << '[' << ec.message() << ']' << COLOR.NR << std::endl;
-                }
-            }
+        } catch(...) {
+                std::cerr<<COLOR.ER<<"Unexpected exception for the file '"
+                         <<COLOR._2<<path<<COLOR.ER<<"', which is therefore skipped."
+                         <<COLOR.NR<<std::endl;
         }
+
+        file_count++; //Kolejny plik obrobiony albo pominięty.
+
+        if (file_count<100 || last_extraction_time>0 || file_count % 10 == 0)
+        {
+            std::cout <<COLOR.NR<< "\rOpracowano plików: "<<COLOR._1<< file_count <<COLOR.NR<<"...  "<< std::flush;
+        }
+
     }
 
     out.close();
@@ -420,9 +450,6 @@ int main(int argc, char* argv[])
     // Sprzątanie pliku błędów danej instancji
     std::error_code ec;
     fs::remove(error_log_path, ec);
-
-    //fs::remove_all(temp_dir, ec); //To może popsuć działanie innej kopii programu!!!
-    //if(ec) std::cout<<"fs::remove return error code '"<<ec<<"'"<<std::endl;
 
     std::cout << COLOR._1 << "\nZakończono! Przetworzono wpisów: " << COLOR._2 << line_count << COLOR.NR << "\n";
     std::cout <<COLOR._1<< "Wynik zapisano do: " <<COLOR._2<< output_hash_path <<COLOR.NR<<std::endl;
