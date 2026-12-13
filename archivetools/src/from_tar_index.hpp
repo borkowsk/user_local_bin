@@ -21,8 +21,9 @@ namespace from_tar_index {
 
     namespace fs = std::filesystem;
 
+    /// ...
     struct AltIndexConfig {
-        bool enabled = false;
+        bool enabled = false; //!< ???
         fs::path alt_dir = "/tmp";
     };
 
@@ -90,8 +91,9 @@ namespace from_tar_index {
         return norm.string();
     }
 
-/// Buduje deterministyczną nazwę pliku w katalogu awaryjnym `alt_dir`
-/// dla podanej ścieżki źródłowej i pożądanej nazwy końcowej `leaf_name`.
+/// Buduje deterministyczną nazwę pliku w katalogu awaryjnym `alt_dir`...
+/// Dla podanej ścieżki źródłowej `source_path`.
+/// I dla pożądanej nazwy końcowej `leaf_name`.
     inline fs::path make_alt_path_for_source(const fs::path& source_path,
                                              const fs::path& alt_dir,
                                              const std::string& leaf_name) {
@@ -100,8 +102,8 @@ namespace from_tar_index {
         return dir / (digest + "_" + leaf_name);
     }
 
-/// Buduje deterministyczną ścieżkę pliku indeksu w katalogu awaryjnym `alt_dir`
-/// na podstawie docelowej ścieżki `target_index_path`.
+/// Buduje deterministyczną ścieżkę pliku indeksu w katalogu awaryjnym `alt_dir`...
+/// Na podstawie docelowej ścieżki `target_index_path`.
     inline fs::path make_alt_index_path(const fs::path& target_index_path, const fs::path& alt_dir) {
         return make_alt_path_for_source(target_index_path, alt_dir,
                                         target_index_path.filename().string());
@@ -121,8 +123,7 @@ namespace from_tar_index {
         return si.available >= min_free_bytes;
     }
 
-/// Sprawdza, czy ścieżka wskazuje na archiwum .tar.gz lub .tgz,
-/// i wyznacza domyślną ścieżkę rozpakowanego pliku .tar obok niego.
+/// Sprawdza, czy ścieżka wskazuje na archiwum .tar.gz lub .tgz, i wyznacza domyślną ścieżkę rozpakowanego pliku .tar obok niego.
     inline bool is_tar_gz_path(const fs::path& archive_path, fs::path& local_tar_out) {
         const std::string s = archive_path.string();
         constexpr const char* kTarGz = ".tar.gz";
